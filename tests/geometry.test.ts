@@ -9,6 +9,8 @@ import {
   dedupePoints,
   labelBackoff,
   nearestBorderPoint,
+  nearestPointOnPolyline,
+  polylineMidpoint,
   orthoRoute,
   snap
 } from '../src/renderer/core/geometry';
@@ -161,5 +163,29 @@ describe('helpers', () => {
   it('boundsOf', () => {
     expect(boundsOf([])).toBeNull();
     expect(boundsOf([box(1, 0, 0), box(2, 200, 100)])).toEqual({ x1: 0, y1: 0, x2: 300, y2: 150 });
+  });
+});
+
+describe('free ends and lines (0.1.2)', () => {
+  const anchor: Box = { id: 9, x: 98, y: 98, w: 4, h: 4, text: '', shape: 'anchor', noFrame: true };
+  const target: Box = { id: 2, x: 300, y: 70, w: 100, h: 60, text: '' };
+
+  it('ends a line exactly at a free point', () => {
+    expect(borderPoint(anchor, { x: 500, y: 100 })).toEqual({ x: 100, y: 100 });
+    expect(nearestBorderPoint(anchor, { x: 0, y: 0 })).toEqual({ x: 100, y: 100 });
+    const r = arrowRoute({ id: 3, from: 9, to: 2, style: 'ortho' }, anchor, target);
+    expect(r.pts[0]).toEqual({ x: 100, y: 100 });
+    expect(r.pts[r.pts.length - 1]).toEqual({ x: 300, y: 100 });
+  });
+
+  it('finds the nearest point and the midpoint of a polyline', () => {
+    const pts = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 }
+    ];
+    expect(nearestPointOnPolyline(pts, { x: 50, y: -20 })).toEqual({ x: 50, y: 0 });
+    expect(nearestPointOnPolyline(pts, { x: 130, y: 70 })).toEqual({ x: 100, y: 70 });
+    expect(polylineMidpoint(pts)).toEqual({ x: 100, y: 0 });
   });
 });

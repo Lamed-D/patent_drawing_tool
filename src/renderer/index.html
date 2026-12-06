@@ -33,6 +33,36 @@
           <button id="btn-triangle" title="삼각형 (증폭기·도형)">삼각형</button>
           <button id="btn-dot" title="점 (좌표 위의 점·분기점)">점</button>
           <button id="btn-plot" title="그래프: 축과 수식 곡선 (편집칸에 t의 식, 예: sin(t)+0.3noise(8t))">그래프</button>
+          <select id="sel-shape" title="도형 더 넣기: 흐름도·기하·전기 기호">
+            <option value="">도형 더보기 ▾</option>
+            <optgroup label="흐름도">
+              <option value="terminal">단말 (시작·끝)</option>
+              <option value="parallelogram">평행사변형 (입출력)</option>
+              <option value="document">문서</option>
+              <option value="predefined">미리 정의된 처리</option>
+              <option value="hexagon">육각형 (준비)</option>
+              <option value="trapezoid">사다리꼴 (수동 조작·MUX)</option>
+              <option value="delay">지연 (D형)</option>
+              <option value="note">메모 (접힌 모서리)</option>
+            </optgroup>
+            <optgroup label="기하">
+              <option value="pentagon">오각형</option>
+              <option value="octagon">팔각형</option>
+              <option value="star">별</option>
+              <option value="cube">입체 상자</option>
+              <option value="blockarrow">굵은 화살표</option>
+            </optgroup>
+            <optgroup label="전기 기호">
+              <option value="resistor">저항</option>
+              <option value="capacitor">커패시터</option>
+              <option value="inductor">인덕터</option>
+              <option value="diode">다이오드</option>
+              <option value="battery">전지</option>
+              <option value="ground">접지</option>
+              <option value="antenna">안테나</option>
+            </optgroup>
+          </select>
+          <button id="btn-pen" title="펜: 끌어서 자유 곡선. 시작점으로 돌아오면 닫힌 모양 (Escape로 끝)">펜</button>
         </div>
         <div class="group">
           <button id="btn-arrow" title="시작 도형 → 끝 도형 클릭. Shift+클릭으로 이어서 연결">화살표 연결</button>
@@ -68,7 +98,7 @@
       </div>
       <div class="row">
         <div class="group" title="화살표">
-          <button id="btn-style" title="직선 ⇄ 직각 꺾임">직선 ⇄ 직각</button>
+          <button id="btn-style" title="선 모양: 직선 → 직각 → 곡선 (곡선은 주황 손잡이로 휨 조절)">선: 직선</button>
           <button id="btn-head" title="화살촉: 끝 → 양쪽 → 없음(연결선) → 시작">화살촉</button>
           <button id="btn-as-down" title="선과 화살촉을 함께 작게">화살표⁻</button>
           <span id="as-label" class="num">-</span>
@@ -79,6 +109,7 @@
         <div class="group" title="도형 서식">
           <button id="btn-dash" title="실선 ⇄ 점선 (박스·화살표)">실선 ⇄ 점선</button>
           <button id="btn-frame" title="테두리·음영을 없애 글자만 남긴다">테두리 ⇄ 없음</button>
+          <button id="btn-rotate" title="선택한 도형을 시계 방향 90° 회전 (Ctrl+R). 삼각형 방향, 세로 글자">회전 90°</button>
           <button id="btn-hatch" title="흰칠 → 빗금 → 점무늬 순환. 표 머리행·합계행 강조용">채움 바꾸기</button>
           <button id="btn-math" title="박스 글자를 LaTeX 수식으로 조판">수식 ⇄ 글자</button>
         </div>
@@ -167,6 +198,7 @@
       <span id="sel-label"></span>
       <span id="msg"></span>
       <span class="spacer"></span>
+      <button id="page-rot" title="내보낼 때 도면 전체를 돌림: 없음 → 90° → 270° (가로로 긴 도면을 세로 용지에). 화면은 그대로">용지 그대로</button>
       <button id="btn-grid" title="격자 표시 (화면 전용, 내보내기에는 안 나온다)">격자</button>
       <button id="btn-guides" title="이동 중 정렬·등간격 안내선. Alt를 누른 채 끌면 잠시 해제">스마트 가이드</button>
       <span class="sep"></span>
@@ -181,6 +213,11 @@
         <tr><th>도형 생성</th><td>툴바 버튼, 빈 곳 더블클릭(사각형)</td></tr>
         <tr><th>글자 편집</th><td>도형 더블클릭 / F2 / 툴바 편집칸 (제자리 편집은 Ctrl+Enter로 확정)</td></tr>
         <tr><th>화살표</th><td><kbd>화살표 연결</kbd> → 시작 도형 → 끝 도형. Shift+클릭이면 이어서 계속 연결</td></tr>
+        <tr><th>자유 선</th><td><kbd>화살표 연결</kbd> 중 빈 곳을 클릭하면 그 점이 선의 끝(입력 x(t)→, 출력 →y(t)). Shift+클릭으로 이어 가면 꺾은선, <kbd>화살촉</kbd>으로 연결선. 끝점은 선택 후 끌어서 옮김</td></tr>
+        <tr><th>회전</th><td><kbd>회전 90°</kbd> 또는 Ctrl+R: 도형과 글자를 틀 안에서 시계 방향으로 90°씩. 상태바 <kbd>용지</kbd>: 내보낼 때 도면 전체를 90°/270° 돌림</td></tr>
+        <tr><th>도형 더보기·펜</th><td><kbd>도형 더보기 ▾</kbd>: 흐름도(단말·입출력·문서…)·기하·전기 기호(저항·커패시터·접지…). <kbd>펜</kbd>: 끌어서 자유 곡선, 시작점으로 돌아오면 닫힌 모양</td></tr>
+        <tr><th>곡선 화살표</th><td>화살표 선택 → <kbd>선:</kbd> 버튼으로 직선 → 직각 → 곡선. 주황 원 손잡이를 끌어 휘는 정도 조절</td></tr>
+        <tr><th>선 부호</th><td>화살표·선을 선택하고 <kbd>부호 태그</kbd>: 지시선이 선을 가리킴</td></tr>
         <tr><th>화살표 글자</th><td>화살표 더블클릭(또는 선택 후 F2·편집칸)으로 신호 이름 입력, 글자를 끌어 위치 조절. <kbd>화살촉</kbd>으로 양쪽·없음(연결선)</td></tr>
         <tr><th>수식 라벨</th><td>부호·화살표 글자·축 이름을 <code>$S_{d1}$</code>, <code>$\alpha_1$</code>처럼 $…$로 감싸면 LaTeX로 조판</td></tr>
         <tr><th>그래프</th><td><kbd>그래프</kbd> → 편집칸에 t의 식(sin, cos, exp, noise, square, saw, step, gauss …). <kbd>축 이름</kbd>·<kbd>축 위치</kbd></td></tr>

@@ -1,6 +1,6 @@
 # 특허 도면 도구 (PatentDrawingTool)
 
-특허 출원용 **블록도·흐름도·신호 처리 도면** 편집기입니다(Windows · macOS · Linux 데스크톱 앱).
+특허 출원용 **블록도·흐름도·신호 처리·회로 도면** 편집기입니다(Windows · macOS · Linux 데스크톱 앱).
 KR_PATENT_SKILL의 [`patent-block-diagram-app`](https://github.com/lsj4232/KR_PATENT_SKILL)(MIT)을 기반으로 고도화한 파생 앱입니다.
 `.pbd` 파일 형식을 그대로 유지하므로 `patent-block-diagram` / `patent-block-diagram-refine` 스킬과 함께 쓸 수 있습니다.
 
@@ -8,9 +8,23 @@ KR_PATENT_SKILL의 [`patent-block-diagram-app`](https://github.com/lsj4232/KR_PA
 
 ---
 
+## 문서
+
+읽는 사람에 맞춰 문서를 나눴습니다.
+
+| 누가 | 문서 | 내용 |
+| :--- | :--- | :--- |
+| 🧑 앱을 쓰는 사람 | **[사용 설명서](docs/USER_GUIDE.md)** | 도형 넣기, 선 긋기(자유 끝점·곡선), 부호, 펜, 회전, 내보내기, 자주 묻는 질문 |
+| 🤖 도면을 만드는 AI·스킬 | **[AI 작업 안내](docs/AI_GUIDE.md)** | 꼭 지킬 규칙, 바로 쓰는 JSON 예시, 도형 고르기, 렌더 확인, 점검표 |
+| 🤖 코드를 고치는 AI | [AGENTS.md](AGENTS.md) → [AI 작업 안내 B장](docs/AI_GUIDE.md#b-이-저장소-코드를-고칠-때) | 구조, 형식 확장 규칙, 새 도형 넣는 순서, 검증 |
+| 📄 형식 레퍼런스 | **[.pbd 파일 형식](docs/PBD_FORMAT.md)** | 필드 전체 표, 원본 앱 호환 표, 열 때의 검증·복구 |
+| 🛠 빌드·배포 | [BUILD.md](docs/BUILD.md) · [CHANGELOG](CHANGELOG.md) | 빌드, 릴리스, 문제 해결, 변경 기록 |
+
+---
+
 ## 내려받기
 
-[Releases](https://github.com/Lamed-D/patent_drawing_tool/releases)에서 내려받으세요. 파일 이름의 `<버전>`은 릴리스 번호입니다(예: `0.1.1`).
+[Releases](https://github.com/Lamed-D/patent_drawing_tool/releases)에서 내려받으세요. 파일 이름의 `<버전>`은 릴리스 번호입니다(예: `0.1.2`).
 
 | OS | 파일 |
 | :--- | :--- |
@@ -29,6 +43,14 @@ KR_PATENT_SKILL의 [`patent-block-diagram-app`](https://github.com/lsj4232/KR_PA
   - 직각/직선 화살표: 꺾임 위치 손잡이, 끝점 고정, 경유점, 굵기, 점선
   - 물결 지시선 도면부호(110, 120 …)와 밑줄 부호, 빗금·점무늬 채움, 테두리 없음, LaTeX 수식 박스
   - 이미지 붙여넣기·끌어 놓기, 이미지의 특정 색을 투명하게
+- **자유롭게 그리기** (0.1.2)
+  - **자유 끝점 선**: `화살표 연결` 중 빈 곳을 클릭하면 그 점이 선의 끝이 됩니다. 입력 `x(t)→`, 출력 `→y(t)`, 박스 없는 선, Shift로 이어 그리는 꺾은선과 분기를 그릴 수 있습니다.
+  - **곡선 화살표**: `선:` 버튼으로 직선 → 직각 → 곡선. 주황 손잡이로 휘는 정도를 바꿉니다.
+  - **펜**: 끌어서 자유 곡선을 그립니다. 손떨림은 매끄럽게 정리되고, 시작점으로 돌아오면 닫힌 모양이 됩니다.
+  - **도형 회전**: `회전 90°`(Ctrl+R)로 오른쪽을 향한 증폭기 삼각형, 세로 글자, 세로 소자를 만듭니다.
+  - **용지 회전**: 가로로 긴 도면을 내보낼 때 90°/270° 돌려 세로 용지에 맞춥니다(화면은 그대로).
+  - **선 도면부호**: 화살표·선에도 부호를 달고, 지시선이 선을 가리킵니다.
+  - **도형 더보기 20종**: 흐름도(단말·입출력·문서·미리 정의된 처리·준비·수동 조작·지연·메모), 기하(오각형·팔각형·별·입체 상자·굵은 화살표), 전기 기호(저항·커패시터·인덕터·다이오드·전지·접지·안테나)
 - **신호 처리·수식 도면** (0.1.1)
   - **그래프** 도형: 편집칸에 `t`의 식을 쓰면 축과 곡선을 그립니다.
     - 예: 잡음 섞인 신호 `sin(t) + 0.3sin(7t) + 0.2noise(6t)`, 감쇠 진동 `exp(-0.3t) sin(4t)`
@@ -52,6 +74,10 @@ KR_PATENT_SKILL의 [`patent-block-diagram-app`](https://github.com/lsj4232/KR_PA
 
 위 그림은 [`examples/signal_processing.pbd`](examples/signal_processing.pbd)를 렌더한 결과입니다.
 
+![자유 끝점·회전·곡선·도형 더보기·펜 예제](docs/images/example-free.png)
+
+위 그림은 [`examples/free_drawing.pbd`](examples/free_drawing.pbd)입니다. 빈 곳에서 들어오고 나가는 신호선, 90° 돌린 증폭기, 저항·커패시터·접지, 곡선 되먹임 화살표, 선 부호(120), 흐름도 도형, 펜 곡선(200)이 들어 있습니다.
+
 ---
 
 ## 주요 단축키
@@ -68,6 +94,8 @@ KR_PATENT_SKILL의 [`patent-block-diagram-app`](https://github.com/lsj4232/KR_PA
 | 제자리 편집(박스 글자·부호·화살표 글자) | `F2`, 더블클릭 |
 | 이동 (1px / 10px) | 방향키 / `Shift+방향키` |
 | 맨 앞으로 / 맨 뒤로 | `Ctrl+]` / `Ctrl+[` |
+| 도형 90° 회전 | `Ctrl+R` |
+| 연결·펜 도구 끝내기 | `Esc` |
 | 확대 / 축소 / 100% / 전체 보기 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` / `Ctrl+9` |
 | 사이드바 | `Ctrl+Shift+L` |
 
@@ -80,6 +108,7 @@ KR_PATENT_SKILL의 [`patent-block-diagram-app`](https://github.com/lsj4232/KR_PA
 ```sh
 PatentDrawingTool --render 도면.pbd 도면.png [--scale 3]
 PatentDrawingTool --render 도면.pbd 도면.svg
+PatentDrawingTool --render 도면.pbd 도면.png --rotate 270   # 용지 회전 덮어쓰기 (0 | 90 | 270)
 ```
 
 - 종료 코드: 성공 0, 렌더 실패 1, 인자 오류 2(오류 내용은 stderr)
@@ -156,15 +185,18 @@ patent_drawing_tool/
 │   ├── shared/               # .pbd 형식(pbd.ts), IPC 계약(ipc.ts), 폴더 트리 정렬·필터(folder.ts)
 │   └── renderer/
 │       ├── core/             # 기하·화살표 라우팅, 스마트 가이드, 실행 취소, 정렬, 그래프 식 계산(expr.ts)
-│       ├── render/           # SVG 장면 렌더(scene.ts), 글자 측정, MathJax
+│       ├── render/           # SVG 장면 렌더(scene.ts), 도형 모음(shapes.ts), 글자 측정, MathJax
 │       ├── editor.ts         # 상호작용·툴바·단축키·내보내기, window._app 자동화 훅
 │       └── sidebar.ts        # 폴더 사이드바
 ├── examples/                 # 예제 도면 (.pbd)
 ├── tests/                    # Vitest 테스트
 ├── scripts/smoke-render.mjs  # 실제 앱 렌더 스모크 테스트
 ├── docs/
-│   ├── BUILD.md              # 빌드·릴리스·문제 해결
-│   └── PBD_FORMAT.md         # .pbd 파일 형식
+│   ├── USER_GUIDE.md         # 사람용 사용 설명서
+│   ├── AI_GUIDE.md           # AI용 작업 안내 (도면 생성 규칙·코드 기여)
+│   ├── PBD_FORMAT.md         # .pbd 파일 형식 레퍼런스
+│   └── BUILD.md              # 빌드·릴리스·문제 해결
+├── AGENTS.md                 # AI 에이전트 요약 (CLAUDE.md가 불러옴)
 ├── CHANGELOG.md
 ├── LICENSE
 └── THIRD_PARTY_NOTICES.md
@@ -184,10 +216,12 @@ patent_drawing_tool/
 - 폴더 사이드바, 네이티브 메뉴, 최근 파일·폴더, 여러 창, 저장 확인
 - 다시 실행, 범위 선택, 방향키 이동, 정렬·분배, 묶음 복사, SVG 내보내기, 전체 보기, 격자
 - 그래프·⊕/⊗ 결합점·원·삼각형·점 도형, 화살표 글자와 화살촉 방향, `$…$` 수식 라벨
+- 자유 끝점 선·꺾은선, 곡선 화살표, 펜, 도형 회전·용지 회전, 선 도면부호, 흐름도·기하·전기 기호 20종
 - 창 없는 `--render` 명령줄 렌더, `.pbd` 검증·복구
 - Electron 45, `sandbox`·CSP·IPC 검증 등 보안 강화, MathJax 오프라인 동봉
 
-0.1.1에서 추가한 도형·필드는 원본 앱에서 열면 사각형·기본 화살표로 보입니다. 파일은 깨지지 않습니다.
+새 기능은 형식을 **바꾸지 않고 확장만** 해서 저장하므로, 이 앱에서 저장한 도면도 원본 앱에서 열립니다.
+다만 원본 앱에서는 새 도형이 사각형으로 보이고, 회전·곡선·펜은 적용되지 않습니다. 자세한 내용은 [호환 표](docs/PBD_FORMAT.md#호환-원칙-확장만-한다)를 보세요.
 
 ---
 

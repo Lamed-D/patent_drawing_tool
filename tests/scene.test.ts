@@ -286,3 +286,39 @@ describe('renderScene', () => {
     expect(contentExtent(s, estimateWidth).w).toBeGreaterThan(500);
   });
 });
+
+describe('rotation and free ends (0.1.2)', () => {
+  it('draws a 90° box in a swapped frame turned about the centre, shadow still lower right', () => {
+    const b = box({ x: 0, y: 0, w: 200, h: 100, rot: 90 });
+    const svg = renderBox(b, ctx);
+    expect(svg).toContain('rotate(90 100 50)');
+    const doc = parse(svg);
+    const shapes = [...doc.querySelectorAll('g[transform] rect')];
+    // drawn as 100×200 centred on (100,50) before turning
+    expect(shapes[1].getAttribute('width')).toBe('100');
+    expect(shapes[1].getAttribute('x')).toBe('50');
+    // shadow offset (5,-5) in the box frame becomes (5,5) after a 90° turn
+    expect(shapes[0].getAttribute('x')).toBe('55');
+    expect(shapes[0].getAttribute('y')).toBe('-55');
+  });
+
+  it('draws nothing for a free end in an export and a ring on screen when selected', () => {
+    const a = box({ shape: 'anchor', noFrame: true, text: '', w: 4, h: 4 });
+    expect(renderBox(a, ctx)).toBe('');
+    const screen: RenderCtx = { ...ctx, screen: true, isSelected: () => true, selCount: 1 };
+    expect(renderBox(a, screen)).toContain('<circle');
+  });
+
+  it('points a line numeral at the nearest point of its arrow', () => {
+    const s: PbdState = {
+      boxes: [
+        { id: 1, x: 0, y: 0, w: 100, h: 60, text: 'A' },
+        { id: 2, x: 400, y: 0, w: 100, h: 60, text: 'B' }
+      ],
+      arrows: [{ id: 3, from: 1, to: 2 }],
+      tags: [{ id: 4, boxId: 1, arrowId: 3, label: '100', dx: 200, dy: -60 }],
+      nextId: 5
+    };
+    expect(renderScene(s, ctx)).toMatch(/<g data-type="tag" data-id="4" class="el">\s*<path d="M 200 30 /);
+  });
+});

@@ -1,7 +1,7 @@
 {
   "name": "patent-drawing-tool",
   "productName": "PatentDrawingTool",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "description": "특허 도면용 블록도·흐름도 에디터 (.pbd). KR_PATENT_SKILL의 patent-block-diagram-app을 기반으로 고도화한 데스크톱 앱",
   "keywords": [

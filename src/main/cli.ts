@@ -1,5 +1,5 @@
 /**
- * @fileoverview Headless rendering: `PatentDrawingTool --render <in.pbd> <out.png|out.svg> [--scale N]`.
+ * @fileoverview Headless rendering: `PatentDrawingTool --render <in.pbd> <out.png|out.svg> [--scale N] [--rotate 0|90|270]`.
  * Loads the drawing into a hidden editor window, exports it with the app's own exporter and
  * quits, without touching the user's open windows (its own user-data folder, no instance lock).
  * This replaces the CDP-based render script of the KR_PATENT_SKILL `patent-block-diagram` skill.
@@ -37,7 +37,7 @@ export async function runRender(args: RenderArgs): Promise<number> {
     else await win.loadFile(entry.file!, { query: { headless: '1' } });
     const kind = /\.svg$/i.test(args.output) ? 'svg' : 'png';
     const result: string = await win.webContents.executeJavaScript(
-      `window._app.renderJob(${JSON.stringify(text)}, ${JSON.stringify(kind)}, ${args.scale})`
+      `window._app.renderJob(${JSON.stringify(text)}, ${JSON.stringify(kind)}, ${args.scale}, ${args.rotate ?? null})`
     );
     const body = kind === 'svg' ? result : Buffer.from(result.split(',')[1] ?? '', 'base64');
     await fs.writeFile(args.output, body);

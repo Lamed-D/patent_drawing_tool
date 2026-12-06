@@ -176,6 +176,10 @@ button.active {
   cursor: move;
 }
 
+body.pen #canvas,
+body.pen #canvas g.el {
+  cursor: crosshair;
+}
 body.pick #canvas,
 body.pick #canvas g.el {
   cursor: crosshair;

@@ -1,0 +1,50 @@
+{
+  "boxes": [
+    { "id": 1, "x": 38, "y": 148, "w": 4, "h": 4, "text": "", "shape": "anchor", "noFrame": true, "noShadow": true, "z": 1 },
+    { "id": 2, "x": 130, "y": 110, "w": 100, "h": 80, "text": "", "shape": "triangle", "rot": 90, "z": 10 },
+    { "id": 3, "x": 310, "y": 135, "w": 120, "h": 30, "text": "", "shape": "resistor", "z": 11 },
+    { "id": 4, "x": 500, "y": 130, "w": 40, "h": 40, "text": "", "shape": "sum", "z": 12 },
+    { "id": 5, "x": 718, "y": 148, "w": 4, "h": 4, "text": "", "shape": "anchor", "noFrame": true, "noShadow": true, "z": 2 },
+    { "id": 10, "x": 495, "y": 230, "w": 50, "h": 70, "text": "", "shape": "capacitor", "rot": 90, "z": 13 },
+    { "id": 11, "x": 495, "y": 330, "w": 50, "h": 45, "text": "", "shape": "ground", "z": 14 },
+    { "id": 20, "x": 40, "y": 470, "w": 150, "h": 50, "text": "시작", "shape": "terminal", "z": 20 },
+    { "id": 21, "x": 250, "y": 465, "w": 170, "h": 60, "text": "신호 입력", "shape": "parallelogram", "z": 21 },
+    { "id": 22, "x": 480, "y": 465, "w": 170, "h": 60, "text": "전처리", "shape": "hexagon", "z": 22 },
+    { "id": 23, "x": 710, "y": 455, "w": 150, "h": 80, "text": "결과 보고", "shape": "document", "z": 23 },
+    { "id": 24, "x": 40, "y": 600, "w": 150, "h": 100, "text": "서버", "shape": "cube", "z": 24 },
+    {
+      "id": 25,
+      "x": 250,
+      "y": 610,
+      "w": 300,
+      "h": 70,
+      "text": "",
+      "shape": "free",
+      "noFrame": true,
+      "pts": [[0, 0.5], [0.12, 0.05], [0.25, 0.5], [0.37, 0.95], [0.5, 0.5], [0.62, 0.1], [0.75, 0.55], [0.87, 0.9], [1, 0.45]],
+      "z": 25
+    },
+    { "id": 26, "x": 600, "y": 615, "w": 120, "h": 60, "text": "", "shape": "blockarrow", "z": 26 },
+    { "id": 27, "x": 760, "y": 600, "w": 140, "h": 90, "text": "메모", "shape": "note", "z": 27 }
+  ],
+  "arrows": [
+    { "id": 6, "from": 1, "to": 2, "style": "straight", "label": "$x(t)$", "z": 30 },
+    { "id": 7, "from": 2, "to": 3, "style": "straight", "head": "none", "lw": 2, "z": 31 },
+    { "id": 8, "from": 3, "to": 4, "style": "straight", "lw": 2, "z": 32 },
+    { "id": 9, "from": 4, "to": 5, "style": "straight", "label": "$y(t)$", "z": 33 },
+    { "id": 12, "from": 4, "to": 10, "style": "straight", "head": "none", "lw": 2, "z": 34 },
+    { "id": 13, "from": 10, "to": 11, "style": "straight", "head": "none", "lw": 2, "z": 35 },
+    { "id": 14, "from": 4, "to": 2, "style": "curve", "curve": 0.35, "label": "$\\beta$", "z": 36 },
+    { "id": 28, "from": 20, "to": 21, "style": "straight", "z": 37 },
+    { "id": 29, "from": 21, "to": 22, "style": "straight", "z": 38 },
+    { "id": 30, "from": 22, "to": 23, "style": "straight", "z": 39 }
+  ],
+  "tags": [
+    { "id": 15, "boxId": 2, "label": "100", "dx": 30, "dy": 130, "z": 40 },
+    { "id": 16, "boxId": 3, "label": "110", "dx": 60, "dy": 75, "z": 41 },
+    { "id": 17, "boxId": 4, "arrowId": 9, "label": "120", "dx": 130, "dy": 75, "z": 42 },
+    { "id": 18, "boxId": 10, "label": "130", "dx": 110, "dy": 35, "z": 43 },
+    { "id": 31, "boxId": 25, "label": "200", "dx": 340, "dy": -10, "z": 44 }
+  ],
+  "nextId": 32
+}

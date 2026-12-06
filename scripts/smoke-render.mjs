@@ -24,13 +24,16 @@ const jobs = [
   ['tests/fixtures/math-hatch.pbd', 'math-hatch.png', 2],
   ['tests/fixtures/math-hatch.pbd', 'math-hatch.svg', 1],
   ['examples/signal_processing.pbd', 'signal.png', 2],
-  ['examples/signal_processing.pbd', 'math-signal.svg', 1]
+  ['examples/signal_processing.pbd', 'math-signal.svg', 1],
+  ['examples/free_drawing.pbd', 'free.png', 2],
+  ['examples/free_drawing.pbd', 'free-rotated.png', 1, ['--rotate', '270']],
+  ['examples/free_drawing.pbd', 'math-free.svg', 1]
 ];
 
 let failed = 0;
-for (const [input, name, scale] of jobs) {
+for (const [input, name, scale, extra = []] of jobs) {
   const target = path.join(out, name);
-  const args = ['.', '--render', input, target, '--scale', String(scale)];
+  const args = ['.', '--render', input, target, '--scale', String(scale), ...extra];
   if (process.platform === 'linux') args.unshift('--no-sandbox');
   const r = spawnSync(electron, args, { cwd: root, encoding: 'utf8', timeout: 60000 });
   const problems = [];
@@ -43,6 +46,7 @@ for (const [input, name, scale] of jobs) {
       h = buf.readUInt32BE(20);
     if (sig !== 'PNG') problems.push('not a PNG');
     if (w < 200 || h < 100) problems.push(`too small ${w}x${h}`);
+    else if (name.includes('rotated') && w > h) problems.push(`page not turned: ${w}x${h}`);
     else console.log(`  ${name}: ${w}x${h}, ${statSync(target).size} bytes`);
   } else {
     const svg = readFileSync(target, 'utf8');

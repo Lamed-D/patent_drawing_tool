@@ -6,10 +6,21 @@
 
 import { baseName } from '../shared/folder';
 import type { Api, ExportKind, MenuCommand, OpenedFile } from '../shared/ipc';
-import { ARROW_HEADS, emptyState, isEmptyState, parsePbd, PbdError, serializePbd } from '../shared/pbd';
-import type { Arrow, Box, PbdState, Shape, Tag } from '../shared/pbd';
+import {
+  ARROW_HEADS,
+  ELECTRIC_SHAPES,
+  emptyState,
+  isAnchor,
+  isEmptyState,
+  PAGE_ROTATIONS,
+  parsePbd,
+  PbdError,
+  ROTATIONS,
+  serializePbd
+} from '../shared/pbd';
+import type { Arrow, Box, PbdState, Point, Shape, Tag } from '../shared/pbd';
 import { alignBoxes, distributeBoxes, type AlignMode } from './core/arrange';
-import { arrowRoute, bendGeom, boundsOf, clamp, snap } from './core/geometry';
+import { arrowCurve, arrowRoute, bendGeom, boundsOf, center, clamp, polylineMidpoint, snap } from './core/geometry';
 import { smartAdjust, type GuideLine, type GuideSpan, type Mover } from './core/guides';
 import { History } from './core/history';
 import { mathFragment, onMathReady, whenMathReady } from './render/math';
@@ -17,6 +28,7 @@ import {
   ARROW_WIDTH_MAX,
   ARROW_WIDTH_MIN,
   arrowLabelPos,
+  SEL,
   arrowWidth,
   contentExtent,
   ensureZ,
@@ -52,7 +64,12 @@ let selection: Sel | null = null;
 let multi: Sel[] = [];
 let arrowMode = false;
 let arrowSource: number | null = null;
-let lastArrowStyle: 'ortho' | 'straight' = 'straight';
+/** a connection started on empty canvas: its free start point (the anchor is made on the 2nd click) */
+let arrowSourcePt: Point | null = null;
+/** the arrow made by the last Shift+click, so a chain through free points reads as one polyline */
+let chainArrow: number | null = null;
+let lastArrowStyle: NonNullable<Arrow['style']> = 'straight';
+let penMode = false;
 let pickMode = false;
 let smartGuidesOn = true;
 let gridOn = false;
@@ -158,6 +175,10 @@ function selectedBoxes(): Box[] {
     .map((s) => boxById(s.id))
     .filter((b): b is Box => !!b);
 }
+/** Selected boxes that are real shapes (free line ends are left out of styling and arranging). */
+function shapeBoxes(): Box[] {
+  return selectedBoxes().filter((b) => !isAnchor(b));
+}
 function selectedArrows(): Arrow[] {
   return multi
     .filter((s) => s.type === 'arrow')
@@ -196,6 +217,8 @@ function restore(s: string | null) {
   clearSelection();
   arrowMode = false;
   arrowSource = null;
+  arrowSourcePt = null;
+  chainArrow = null;
   render();
 }
 const undo = () => restore(history.undo(snapshot()));
@@ -231,7 +254,10 @@ function ctx(): RenderCtx {
     textWidth,
     math: mathFragment,
     lines: guideLines,
-    spans: guideSpans
+    spans: guideSpans,
+    screen: true,
+    connecting: arrowMode,
+    sourcePt: arrowSourcePt
   };
 }
 
@@ -260,9 +286,11 @@ function render() {
 }
 
 function syncToolbar() {
-  const boxes = selectedBoxes();
+  const boxes = shapeBoxes();
   const boxSel = boxes.length > 0;
   btn('btn-arrow').classList.toggle('active', arrowMode);
+  btn('btn-pen').classList.toggle('active', penMode);
+  document.body.classList.toggle('pen', penMode);
   btn('btn-guides').classList.toggle('active', smartGuidesOn);
   btn('btn-grid').classList.toggle('active', gridOn);
   if (pickMode && !imageBoxes().length) pickMode = false;
@@ -283,8 +311,22 @@ function syncToolbar() {
     btn(id).disabled = !boxSel && !(id === 'btn-dash' && hasArrow);
   btn('btn-math').classList.toggle('active', boxSel && boxes.every((b) => b.math));
   btn('btn-hatch').classList.toggle('active', boxSel && boxes.every((b) => b.hatch));
-  btn('btn-ep-reset').disabled = !(arrowSel && (arrowSel.fromOff || arrowSel.toOff || arrowSel.bend));
-  btn('btn-tag').disabled = !(multi.length === 1 && selection?.type === 'box');
+  btn('btn-ep-reset').disabled = !(
+    arrowSel &&
+    (arrowSel.fromOff || arrowSel.toOff || arrowSel.bend || arrowSel.curve !== undefined)
+  );
+  btn('btn-style').textContent = `선: ${STYLE_NAMES[arrowSel?.style ?? lastArrowStyle]}`;
+  const one = multi.length === 1 ? selection : null;
+  btn('btn-tag').disabled = !(
+    (one?.type === 'box' && !isAnchor(boxById(one.id))) ||
+    (one?.type === 'arrow' && !!arrowById(one.id))
+  );
+  btn('btn-rotate').disabled = !boxes.length;
+  btn('btn-rotate').classList.toggle(
+    'active',
+    boxes.some((b) => b.rot)
+  );
+  $('page-rot').textContent = pageRotLabel();
   for (const id of ['btn-front', 'btn-back', 'btn-del']) btn(id).disabled = !multi.length;
   const hasText = fontTargets().length > 0;
   for (const id of ['btn-fs-down', 'btn-fs-up', 'btn-fs-reset']) btn(id).disabled = !hasText;
@@ -296,7 +338,7 @@ function syncToolbar() {
 }
 
 /** Shapes without editable text (the ⊕ / ⊗ symbol or the point is the whole drawing). */
-const NO_TEXT_SHAPES = new Set(['image', 'sum', 'mul', 'dot']);
+const NO_TEXT_SHAPES = new Set<string>(['image', 'sum', 'mul', 'dot', 'anchor', 'free', ...ELECTRIC_SHAPES]);
 
 interface EditTarget {
   kind: 'box' | 'tag' | 'arrow';
@@ -398,6 +440,162 @@ function drag(e0: MouseEvent, onMove: (dx: number, dy: number, ev: MouseEvent) =
   window.addEventListener('mouseup', up);
 }
 
+const ANCHOR_SIZE = 4;
+
+/** An invisible point box for a free line end, centred on `p` (snapped to the grid). */
+function makeAnchor(p: Point): Box {
+  const c = { x: snap(p.x), y: snap(p.y) };
+  const b: Box = {
+    id: uid(),
+    x: c.x - ANCHOR_SIZE / 2,
+    y: c.y - ANCHOR_SIZE / 2,
+    w: ANCHOR_SIZE,
+    h: ANCHOR_SIZE,
+    text: '',
+    shape: 'anchor',
+    noFrame: true,
+    noShadow: true,
+    z: zBottom() - 1
+  };
+  state.boxes.push(b);
+  return b;
+}
+
+/** The free line end under `p` (they lie under their arrows, so a click there hits the arrow). */
+function anchorAt(p: Point): Box | undefined {
+  const r = 9 / zoom;
+  return state.boxes.find((b) => isAnchor(b) && Math.hypot(center(b).x - p.x, center(b).y - p.y) <= r);
+}
+
+/**
+ * A click with the connect tool: on a shape (or a free line end) it is that shape; on empty
+ * canvas it is a free point. Two clicks make an arrow; Shift keeps going from the end just made.
+ */
+function connectClick(boxId: number | null, p: Point, shift: boolean) {
+  const hit = boxId ?? anchorAt(p)?.id ?? null;
+  if (arrowSource == null && !arrowSourcePt) {
+    if (hit != null) arrowSource = hit;
+    else arrowSourcePt = { x: snap(p.x), y: snap(p.y) };
+    render();
+    return;
+  }
+  if (hit != null && hit === arrowSource) return;
+  const sp = arrowSourcePt;
+  if (hit == null && sp && Math.hypot(snap(p.x) - sp.x, snap(p.y) - sp.y) < 1) return;
+  pushUndo();
+  const from = arrowSource ?? makeAnchor(sp!).id;
+  const to = hit ?? makeAnchor(p).id;
+  const prev = chainArrow != null ? arrowById(chainArrow) : undefined;
+  if (prev && prev.to === from && isAnchor(boxById(from))) {
+    // a chain through a free point is one bent line: only its last piece keeps the end head
+    const h = prev.head || 'end';
+    if (h === 'end') prev.head = 'none';
+    else if (h === 'both') prev.head = 'start';
+  }
+  const a: Arrow = { id: uid(), from, to, style: lastArrowStyle, z: nextZ() };
+  state.arrows.push(a);
+  arrowMode = shift; // Shift keeps the tool on for chains of arrows
+  arrowSource = shift ? to : null;
+  arrowSourcePt = null;
+  chainArrow = null;
+  chainArrow = shift ? a.id : null;
+  setSelection({ type: 'arrow', id: a.id });
+  render();
+}
+
+/** Drops free line ends no arrow uses any more (and tags left on them). */
+function pruneAnchors() {
+  const used = new Set(state.arrows.flatMap((a) => [a.from, a.to]));
+  const gone = new Set(state.boxes.filter((b) => isAnchor(b) && !used.has(b.id)).map((b) => b.id));
+  if (!gone.size) return;
+  state.boxes = state.boxes.filter((b) => !gone.has(b.id));
+  state.tags = state.tags.filter((t) => !gone.has(t.boxId));
+}
+
+// ---------- pen ----------
+/** Ramer-Douglas-Peucker: drops points closer than `tol` to the line through their neighbours. */
+export function simplifyStroke(pts: Point[], tol: number): Point[] {
+  if (pts.length < 3) return pts.slice();
+  const a = pts[0],
+    b = pts[pts.length - 1];
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  let far = -1,
+    fd = -1;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i];
+    const d = len ? Math.abs(dy * p.x - dx * p.y + b.x * a.y - b.y * a.x) / len : Math.hypot(p.x - a.x, p.y - a.y);
+    if (d > fd) {
+      fd = d;
+      far = i;
+    }
+  }
+  if (fd <= tol) return [a, b];
+  return [...simplifyStroke(pts.slice(0, far + 1), tol).slice(0, -1), ...simplifyStroke(pts.slice(far), tol)];
+}
+
+/** Turns a drawn stroke into a `free` box (frameless, so the original app shows nothing odd there). */
+function finishStroke(raw: Point[]) {
+  let pts = simplifyStroke(raw, 1.2);
+  const span = Math.hypot(raw[raw.length - 1].x - raw[0].x, raw[raw.length - 1].y - raw[0].y);
+  let length = 0;
+  for (let i = 1; i < raw.length; i++) length += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y);
+  if (pts.length < 2 || length < 4) return render();
+  // a stroke that ends where it started is an outline
+  const closed = pts.length > 3 && span < 12 && length > 60;
+  if (closed) pts = pts.slice(0, -1);
+  const xs = pts.map((p) => p.x),
+    ys = pts.map((p) => p.y);
+  const x = Math.min(...xs),
+    y = Math.min(...ys);
+  const w = Math.max(1, Math.max(...xs) - x),
+    h = Math.max(1, Math.max(...ys) - y);
+  const r4 = (v: number) => Math.round(v * 10000) / 10000;
+  pushUndo();
+  const b: Box = {
+    id: uid(),
+    x: Math.round(x * 10) / 10,
+    y: Math.round(y * 10) / 10,
+    w: Math.round(w * 10) / 10,
+    h: Math.round(h * 10) / 10,
+    text: '',
+    shape: 'free',
+    noFrame: true,
+    pts: pts.map((p) => [r4((p.x - x) / w), r4((p.y - y) / h)] as [number, number]),
+    z: nextZ()
+  };
+  if (closed) b.closed = true;
+  state.boxes.push(b);
+  setSelection({ type: 'box', id: b.id });
+  render();
+}
+
+/** Pen tool: drag to draw; the tool stays on for the next stroke until Escape or the button. */
+function penStroke(e0: MouseEvent) {
+  const pts: Point[] = [pt(e0)];
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', SEL);
+  path.setAttribute('stroke-width', '2');
+  svg.appendChild(path);
+  const move = (ev: MouseEvent) => {
+    const p = pt(ev),
+      q = pts[pts.length - 1];
+    if (Math.hypot(p.x - q.x, p.y - q.y) < 2 / zoom) return;
+    pts.push(p);
+    path.setAttribute('d', 'M ' + pts.map((r) => `${r.x} ${r.y}`).join(' L '));
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    path.remove();
+    finishStroke(pts);
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+
 // re-rendering on mousedown destroys the click target, so the browser never fires dblclick
 let lastDown = { t: 0, x: 0, y: 0 };
 
@@ -418,19 +616,14 @@ svg.addEventListener('mousedown', (e) => {
     return;
   }
 
+  if (penMode) {
+    e.preventDefault();
+    penStroke(e);
+    return;
+  }
+
   if (arrowMode) {
-    if (gType === 'box') {
-      if (arrowSource == null) arrowSource = gId;
-      else if (arrowSource !== gId) {
-        pushUndo();
-        const a: Arrow = { id: uid(), from: arrowSource, to: gId, style: lastArrowStyle, z: nextZ() };
-        state.arrows.push(a);
-        arrowMode = !!e.shiftKey; // Shift keeps the tool on for chains of arrows
-        arrowSource = e.shiftKey ? gId : null;
-        setSelection({ type: 'arrow', id: a.id });
-      }
-      render();
-    }
+    connectClick(gType === 'box' ? gId : null, pt(e), e.shiftKey);
     return;
   }
 
@@ -489,6 +682,15 @@ svg.addEventListener('mousedown', (e) => {
     const a = arrowById(gId)!;
     const end = g.dataset.end as 'from' | 'to';
     const b = boxById(end === 'from' ? a.from : a.to)!;
+    if (isAnchor(b)) {
+      // a free end is moved itself (other lines on the same point follow)
+      const c0 = center(b);
+      drag(e, (dx, dy) => {
+        b.x = snap(c0.x + dx) - b.w / 2;
+        b.y = snap(c0.y + dy) - b.h / 2;
+      });
+      return;
+    }
     const key = end === 'from' ? 'fromOff' : 'toOff';
     const pts = arrowRoute(a, boxById(a.from)!, boxById(a.to)!).pts;
     const p0 = end === 'from' ? pts[0] : pts[pts.length - 1];
@@ -515,6 +717,21 @@ svg.addEventListener('mousedown', (e) => {
     drag(e, (dx, dy) => {
       a.ldx = Math.round(ox + dx);
       a.ldy = Math.round(oy + dy);
+    });
+    return;
+  }
+
+  if (gType === 'curvegrip') {
+    const a = arrowById(gId)!;
+    const cg = arrowCurve(a, boxById(a.from)!, boxById(a.to)!);
+    if (!cg) return;
+    const mid = { x: (cg.p0.x + cg.p1.x) / 2, y: (cg.p0.y + cg.p1.y) / 2 };
+    const p0 = pt(e);
+    const off0 = (p0.x - mid.x) * cg.n.x + (p0.y - mid.y) * cg.n.y;
+    drag(e, (dx, dy) => {
+      // the arc's middle sits at k*len/2 from the chord: dragging it sets k directly
+      const off = off0 + dx * cg.n.x + dy * cg.n.y;
+      a.curve = Math.round(((2 * off) / cg.len) * 100) / 100;
     });
     return;
   }
@@ -720,7 +937,27 @@ const SHAPE_DEFAULTS: Record<string, { w: number; h: number }> = {
   mul: { w: 40, h: 40 },
   triangle: { w: 120, h: 100 },
   dot: { w: 10, h: 10 },
-  plot: { w: 380, h: 140 }
+  plot: { w: 380, h: 140 },
+  parallelogram: { w: 170, h: 60 },
+  trapezoid: { w: 160, h: 70 },
+  hexagon: { w: 170, h: 70 },
+  pentagon: { w: 110, h: 100 },
+  octagon: { w: 100, h: 100 },
+  star: { w: 110, h: 105 },
+  blockarrow: { w: 150, h: 60 },
+  document: { w: 150, h: 80 },
+  terminal: { w: 150, h: 50 },
+  predefined: { w: 170, h: 60 },
+  delay: { w: 130, h: 70 },
+  cube: { w: 140, h: 100 },
+  note: { w: 150, h: 90 },
+  resistor: { w: 120, h: 30 },
+  capacitor: { w: 80, h: 50 },
+  inductor: { w: 120, h: 30 },
+  diode: { w: 90, h: 40 },
+  battery: { w: 80, h: 60 },
+  ground: { w: 50, h: 50 },
+  antenna: { w: 50, h: 70 }
 };
 
 /** Starting text of a new box of each shape. */
@@ -732,6 +969,20 @@ function initialText(shape: Shape | 'text'): string {
       return '네트워크';
     case 'plot':
       return 'sin(t) + 0.3sin(7t) + 0.2noise(6t)';
+    case 'terminal':
+      return '시작';
+    case 'document':
+      return '문서';
+    case 'parallelogram':
+      return '입출력';
+    case 'blockarrow':
+    case 'pentagon':
+    case 'octagon':
+    case 'star':
+    case 'cube':
+    case 'note':
+    case 'delay':
+      return '';
     case 'person':
     case 'circle':
     case 'sum':
@@ -740,6 +991,7 @@ function initialText(shape: Shape | 'text'): string {
     case 'dot':
       return '';
     default:
+      if (ELECTRIC_SHAPES.includes(shape as Shape)) return '';
       return '블록';
   }
 }
@@ -881,9 +1133,11 @@ function nextLabel(): string {
 }
 
 function addTag() {
-  if (!selection || selection.type !== 'box') return;
+  if (!selection) return;
+  if (selection.type === 'arrow') return addArrowTag(selection.id);
+  if (selection.type !== 'box') return;
   const b = boxById(selection.id);
-  if (!b) return;
+  if (!b || isAnchor(b)) return;
   pushUndo();
   const tg: Tag = { id: uid(), boxId: b.id, label: nextLabel(), dx: b.w + 45, dy: -18, z: nextZ() };
   state.tags.push(tg);
@@ -891,9 +1145,34 @@ function addTag() {
   render();
 }
 
+/**
+ * A numeral on a line: the leader points at the arrow. The tag keeps `boxId` = the arrow's start
+ * box (dx / dy relative to it as usual), so the original app still opens it.
+ */
+function addArrowTag(arrowId: number) {
+  const a = arrowById(arrowId);
+  const s = a && boxById(a.from),
+    t = a && boxById(a.to);
+  if (!a || !s || !t) return;
+  pushUndo();
+  const mid = polylineMidpoint(arrowRoute(a, s, t).pts);
+  const tg: Tag = {
+    id: uid(),
+    boxId: s.id,
+    arrowId: a.id,
+    label: nextLabel(),
+    dx: Math.round(mid.x + 40 - s.x),
+    dy: Math.round(mid.y - 40 - s.y),
+    z: nextZ()
+  };
+  state.tags.push(tg);
+  setSelection({ type: 'tag', id: tg.id });
+  render();
+}
+
 /** Solid ⇄ dashed: boxes become borders without shadow / fill; arrows become dashed lines. */
 function toggleDash() {
-  const boxes = selectedBoxes();
+  const boxes = shapeBoxes();
   const arrows = selectedArrows();
   if (!boxes.length && !arrows.length) return;
   pushUndo();
@@ -914,7 +1193,7 @@ function toggleDash() {
 }
 
 function toggleFrame() {
-  const boxes = selectedBoxes();
+  const boxes = shapeBoxes();
   if (!boxes.length) return;
   pushUndo();
   const to = !boxes.every((b) => b.noFrame);
@@ -929,7 +1208,7 @@ function toggleFrame() {
 
 const FILL_CYCLE: (Box['hatch'] | null)[] = [null, true, 'dot'];
 function cycleHatch() {
-  const boxes = selectedBoxes();
+  const boxes = shapeBoxes();
   if (!boxes.length) return;
   pushUndo();
   const cur = boxes.every((b) => b.hatch === boxes[0].hatch) ? boxes[0].hatch || null : null;
@@ -946,7 +1225,7 @@ function cycleHatch() {
 }
 
 function toggleMath() {
-  const boxes = selectedBoxes();
+  const boxes = shapeBoxes();
   if (!boxes.length) return;
   pushUndo();
   const to = !boxes.every((b) => b.math);
@@ -1032,24 +1311,31 @@ function toggleOrigin() {
 }
 
 function resetEndpoints() {
-  const arrows = selectedArrows().filter((a) => a.fromOff || a.toOff || a.bend);
+  const arrows = selectedArrows().filter((a) => a.fromOff || a.toOff || a.bend || a.curve !== undefined);
   if (!arrows.length) return;
   pushUndo();
   for (const a of arrows) {
     delete a.fromOff;
     delete a.toOff;
     delete a.bend;
+    delete a.curve;
   }
   render();
 }
 
+const STYLE_CYCLE: NonNullable<Arrow['style']>[] = ['straight', 'ortho', 'curve'];
+const STYLE_NAMES: Record<string, string> = { straight: '직선', ortho: '직각', curve: '곡선' };
+
+/** Line style of the selected arrows: straight -> orthogonal -> curve -> straight. */
 function toggleStyle() {
   const arrows = selectedArrows();
   if (!arrows.length) return;
   pushUndo();
-  const to = arrows.every((a) => a.style === 'ortho') ? 'straight' : 'ortho';
+  const cur = arrows[0].style ?? 'straight';
+  const to = STYLE_CYCLE[(STYLE_CYCLE.indexOf(cur) + 1) % STYLE_CYCLE.length];
   for (const a of arrows) a.style = to;
   lastArrowStyle = to;
+  status(`선 모양: ${STYLE_NAMES[to]}`);
   render();
 }
 
@@ -1061,8 +1347,41 @@ function deleteSelection() {
   const tagIds = new Set(multi.filter((s) => s.type === 'tag').map((s) => s.id));
   state.boxes = state.boxes.filter((b) => !boxIds.has(b.id));
   state.arrows = state.arrows.filter((a) => !arrowIds.has(a.id) && !boxIds.has(a.from) && !boxIds.has(a.to));
-  state.tags = state.tags.filter((t) => !tagIds.has(t.id) && !boxIds.has(t.boxId));
+  const arrowsLeft = new Set(state.arrows.map((a) => a.id));
+  state.tags = state.tags.filter(
+    (t) => !tagIds.has(t.id) && !boxIds.has(t.boxId) && (t.arrowId === undefined || arrowsLeft.has(t.arrowId))
+  );
+  pruneAnchors();
   clearSelection();
+  render();
+}
+
+/** Turns the selected shapes 90° clockwise inside their frames (0 → 90 → 180 → 270 → 0). */
+function rotateSelection() {
+  const boxes = shapeBoxes();
+  if (!boxes.length) return;
+  pushUndo();
+  for (const b of boxes) {
+    const r = ROTATIONS[(ROTATIONS.indexOf(b.rot ?? 0) + 1) % ROTATIONS.length];
+    if (r) b.rot = r;
+    else delete b.rot;
+  }
+  status(`회전: ${boxes[0].rot ?? 0}°`);
+  render();
+}
+
+function pageRotLabel(): string {
+  const r = state.pageRot ?? 0;
+  return r ? `용지 ${r}°` : '용지 그대로';
+}
+
+/** Whole-drawing rotation for export: none → 90° → 270° (saved in the drawing). */
+function cyclePageRotation() {
+  pushUndo();
+  const r = PAGE_ROTATIONS[(PAGE_ROTATIONS.indexOf(state.pageRot ?? 0) + 1) % PAGE_ROTATIONS.length];
+  if (r) state.pageRot = r;
+  else delete state.pageRot;
+  status(r ? `내보낼 때 도면 전체를 ${r}° 돌립니다 (화면은 그대로).` : '용지 회전 없음');
   render();
 }
 
@@ -1083,7 +1402,7 @@ function reorderSelection(dir: 'front' | 'back') {
 }
 
 function arrange(cmd: AlignMode | 'distribute-h' | 'distribute-v') {
-  const boxes = selectedBoxes();
+  const boxes = shapeBoxes();
   const need = cmd.startsWith('distribute') ? 3 : 2;
   if (boxes.length < need) {
     status(need === 3 ? '등간격 분배는 박스를 3개 이상 선택하세요.' : '정렬은 박스를 2개 이상 선택하세요.');
@@ -1192,6 +1511,16 @@ async function systemClipImage(): Promise<string | null> {
 async function copySelection(): Promise<boolean> {
   const boxes = selectedBoxes();
   const ids = new Set(boxes.map((b) => b.id));
+  // a selected free line brings its free ends, so it is copied with the boxes around it
+  for (const a of selectedArrows()) {
+    for (const end of [a.from, a.to]) {
+      const b = boxById(end);
+      if (b && isAnchor(b) && !ids.has(end)) {
+        boxes.push(b);
+        ids.add(end);
+      }
+    }
+  }
   const tagSel = new Set(multi.filter((s) => s.type === 'tag').map((s) => s.id));
   const tags = state.tags.filter((t) => ids.has(t.boxId) || tagSel.has(t.id));
   // arrows whose both ends are copied go along, so a copied group keeps its connections
@@ -1227,6 +1556,7 @@ async function pasteClipboard(forceImage: boolean) {
     state.boxes.push(nb);
     sel.push({ type: 'box', id: nb.id });
   }
+  const arrowMap = new Map<number, number>();
   for (const a of clip.arrows) {
     const na: Arrow = {
       ...JSON.parse(JSON.stringify(a)),
@@ -1236,7 +1566,9 @@ async function pasteClipboard(forceImage: boolean) {
       z: nextZ()
     };
     if (na.via) na.via = na.via.map((p) => ({ x: p.x + off, y: p.y + off }));
+    arrowMap.set(a.id, na.id);
     state.arrows.push(na);
+    sel.push({ type: 'arrow', id: na.id });
   }
   for (const t of clip.tags) {
     const onCopied = map.has(t.boxId);
@@ -1250,6 +1582,11 @@ async function pasteClipboard(forceImage: boolean) {
       label: nextLabel(),
       z: nextZ()
     };
+    if (t.arrowId !== undefined) {
+      const na = arrowMap.get(t.arrowId);
+      if (na !== undefined) nt.arrowId = na;
+      else if (onCopied || !arrowById(t.arrowId)) delete nt.arrowId;
+    }
     state.tags.push(nt);
     sel.push({ type: 'tag', id: nt.id });
   }
@@ -1289,6 +1626,8 @@ function applyLoaded(text: string, name?: string): boolean {
     clearSelection();
     arrowMode = false;
     arrowSource = null;
+    arrowSourcePt = null;
+    chainArrow = null;
     pickMode = false;
     clearGuides();
     render();
@@ -1321,6 +1660,20 @@ function renderSVGString(): string {
     y = bb.y - m,
     w = bb.width + 2 * m,
     h = bb.height + 2 * m;
+  const rot = state.pageRot ?? 0;
+  if (rot === 90 || rot === 270) {
+    // the whole drawing turned for a portrait page: 90° = clockwise, 270° = counter-clockwise
+    const t =
+      rot === 90
+        ? `translate(${h} 0) rotate(90) translate(${-x} ${-y})`
+        : `translate(0 ${w}) rotate(-90) translate(${-x} ${-y})`;
+    return (
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${h} ${w}" width="${h}" height="${w}" font-family="${esc(FONT)}">` +
+      `<rect x="0" y="0" width="${h}" height="${w}" fill="white"/>` +
+      `<g transform="${t}">${inner}</g>` +
+      `</svg>`
+    );
+  }
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}" font-family="${esc(FONT)}">` +
     `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="white"/>` +
@@ -1445,8 +1798,11 @@ window.addEventListener('keydown', (e) => {
     }
   } else if (k === 'Escape') {
     if (($('shortcuts') as HTMLDialogElement).open) return;
+    penMode = false;
     arrowMode = false;
     arrowSource = null;
+    arrowSourcePt = null;
+    chainArrow = null;
     pickMode = false;
     clearSelection();
     render();
@@ -1514,6 +1870,10 @@ async function runCommand(cmd: MenuCommand) {
     case 'distribute-h':
     case 'distribute-v':
       return arrange(cmd);
+    case 'rotate':
+      return rotateSelection();
+    case 'page-rotate':
+      return cyclePageRotation();
     case 'bring-front':
       return reorderSelection('front');
     case 'send-back':
@@ -1626,6 +1986,23 @@ function wire() {
   on('btn-dot', () => addBox('dot'));
   on('btn-plot', () => addBox('plot'));
   on('btn-head', cycleHead);
+  on('btn-pen', () => {
+    penMode = !penMode;
+    arrowMode = false;
+    arrowSource = null;
+    arrowSourcePt = null;
+    pickMode = false;
+    render();
+    status(penMode ? '끌어서 자유롭게 그리기. 시작점으로 돌아오면 닫힌 모양 (Escape로 끝)' : '');
+  });
+  const shapeSel = $<HTMLSelectElement>('sel-shape');
+  shapeSel.addEventListener('change', () => {
+    const v = shapeSel.value as Shape;
+    shapeSel.value = '';
+    if (v) addBox(v);
+  });
+  on('btn-rotate', rotateSelection);
+  on('page-rot', cyclePageRotation);
   on('btn-axes', editAxisNames);
   on('btn-origin', toggleOrigin);
   on('btn-image', pickImageFile);
@@ -1633,13 +2010,18 @@ function wire() {
     pickMode = !pickMode;
     arrowMode = false;
     arrowSource = null;
+    arrowSourcePt = null;
+    chainArrow = null;
     render();
     status(pickMode ? '이미지에서 없앨 색을 클릭하세요 (Escape로 해제)' : '');
   });
   on('btn-img-reset', restoreImages);
   on('btn-arrow', () => {
     arrowMode = !arrowMode;
+    penMode = false;
     arrowSource = null;
+    arrowSourcePt = null;
+    chainArrow = null;
     pickMode = false;
     render();
     if (arrowMode) status('시작 도형 → 끝 도형을 차례로 클릭 (Shift+클릭: 이어서 연결)');
@@ -1688,10 +2070,13 @@ function wire() {
 }
 
 /** Headless render (`--render`): load a drawing, wait for MathJax if needed, return PNG / SVG. */
-async function renderJob(text: string, kind: ExportKind, scale: number): Promise<string> {
+async function renderJob(text: string, kind: ExportKind, scale: number, rotate?: number | null): Promise<string> {
   const { state: s, images } = parsePbd(text);
   adoptImages(images);
   state = s;
+  // --rotate on the command line overrides the drawing's own page rotation
+  if (rotate === 0) delete state.pageRot;
+  else if (rotate === 90 || rotate === 270) state.pageRot = rotate;
   clearSelection();
   const usesTex = (s: unknown) => typeof s === 'string' && /^\s*\$[\s\S]+\$\s*$/.test(s);
   if (
@@ -1731,6 +2116,8 @@ export function start(): void {
       clearSelection();
       arrowMode = false;
       arrowSource = null;
+      arrowSourcePt = null;
+      chainArrow = null;
       pickMode = false;
       clearGuides();
       $('msg').textContent = '';

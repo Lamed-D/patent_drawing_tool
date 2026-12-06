@@ -4,7 +4,7 @@
  * back-off. Ported unchanged in behaviour from the original patent-block-diagram-app.
  */
 
-import { ROUND_SHAPES, type Arrow, type Box, type Point } from '../../shared/pbd';
+import { isAnchor, ROUND_SHAPES, type Arrow, type Box, type Point } from '../../shared/pbd';
 
 /** Circles, ⊕ / ⊗ junctions and points: their outline is the ellipse inscribed in the box. */
 export const isRound = (b: Box): boolean => !!b.shape && ROUND_SHAPES.includes(b.shape);
@@ -22,7 +22,7 @@ export function borderPoint(b: Box, p: Point): Point {
   const c = center(b);
   const dx = p.x - c.x,
     dy = p.y - c.y;
-  if (!dx && !dy) return c;
+  if ((!dx && !dy) || isAnchor(b)) return c;
   if (b.shape === 'diamond') {
     const k = Math.abs(dx) / (b.w / 2) + Math.abs(dy) / (b.h / 2);
     return { x: c.x + dx / k, y: c.y + dy / k };
@@ -39,6 +39,7 @@ export function borderPoint(b: Box, p: Point): Point {
 
 /** The point of the outline nearest to `p` (where a reference tag's leader line starts). */
 export function nearestBorderPoint(b: Box, p: Point): Point {
+  if (isAnchor(b)) return center(b);
   if (b.shape === 'diamond' || isRound(b)) return borderPoint(b, p);
   const x = clamp(p.x, b.x, b.x + b.w);
   const y = clamp(p.y, b.y, b.y + b.h);
@@ -161,8 +162,9 @@ export function dedupePoints(pts: Point[]): Point[] {
 
 /** The full route of an arrow from box `s` to box `t`. */
 export function arrowRoute(a: Arrow, s: Box, t: Box): Route {
-  const fp = manualPoint(a.fromOff, s);
-  const tp = manualPoint(a.toOff, t);
+  // a free end (anchor) is a point: the line ends exactly at its centre
+  const fp = manualPoint(a.fromOff, s) ?? (isAnchor(s) ? center(s) : null);
+  const tp = manualPoint(a.toOff, t) ?? (isAnchor(t) ? center(t) : null);
   // via: absolute waypoints, for routes automatic routing cannot produce (a return line in the margin)
   if (a.via && a.via.length) {
     const v = a.via.map((p) => ({ x: p.x, y: p.y }));
@@ -170,6 +172,7 @@ export function arrowRoute(a: Arrow, s: Box, t: Box): Route {
     const p1 = tp || borderPoint(t, v[v.length - 1]);
     return { pts: dedupePoints([p0, ...v, p1]) };
   }
+  if (a.style === 'curve') return curveRoute(a, s, t, fp, tp);
   let r: Route;
   if (!fp && !tp) {
     r = a.style === 'ortho' ? orthoRoute(a, s, t) : { pts: [borderPoint(s, center(t)), borderPoint(t, center(s))] };
@@ -181,6 +184,99 @@ export function arrowRoute(a: Arrow, s: Box, t: Box): Route {
   }
   r.pts = dedupePoints(r.pts);
   return r;
+}
+
+export const CURVE_DEFAULT = 0.25;
+const CURVE_STEPS = 32;
+
+export interface CurveGeom {
+  p0: Point;
+  p1: Point;
+  /** quadratic control point */
+  c: Point;
+  /** unit normal the arc bows along (positive `curve` = this side) */
+  n: Point;
+  len: number;
+}
+
+/** The arc of a `curve` arrow: ends on the box outlines facing the bulge, bowed by `curve`. */
+export function curveGeom(a: Pick<Arrow, 'curve'>, s: Box, t: Box, fp: Point | null, tp: Point | null): CurveGeom {
+  const k = typeof a.curve === 'number' ? a.curve : CURVE_DEFAULT;
+  const bow = (p: Point, q: Point) => {
+    const dx = q.x - p.x,
+      dy = q.y - p.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const n = { x: -dy / len, y: dx / len };
+    return { len, n, c: { x: (p.x + q.x) / 2 + n.x * k * len, y: (p.y + q.y) / 2 + n.y * k * len } };
+  };
+  const first = bow(fp || center(s), tp || center(t));
+  const p0 = fp || borderPoint(s, first.c);
+  const p1 = tp || borderPoint(t, first.c);
+  const g = bow(p0, p1);
+  return { p0, p1, c: g.c, n: g.n, len: g.len };
+}
+
+/** The arc geometry of a curved arrow (null for other styles or when via points route it). */
+export function arrowCurve(a: Arrow, s: Box, t: Box): CurveGeom | null {
+  if (a.style !== 'curve' || (a.via && a.via.length)) return null;
+  const fp = manualPoint(a.fromOff, s) ?? (isAnchor(s) ? center(s) : null);
+  const tp = manualPoint(a.toOff, t) ?? (isAnchor(t) ? center(t) : null);
+  return curveGeom(a, s, t, fp, tp);
+}
+
+/** A point of the quadratic arc at parameter u (0–1). */
+export function curvePoint(g: CurveGeom, u: number): Point {
+  const v = 1 - u;
+  return {
+    x: v * v * g.p0.x + 2 * v * u * g.c.x + u * u * g.p1.x,
+    y: v * v * g.p0.y + 2 * v * u * g.c.y + u * u * g.p1.y
+  };
+}
+
+/** The arc as a fine polyline, so labels, numerals and hit testing treat it like any route. */
+function curveRoute(a: Arrow, s: Box, t: Box, fp: Point | null, tp: Point | null): Route {
+  const g = curveGeom(a, s, t, fp, tp);
+  const pts: Point[] = [];
+  for (let i = 0; i <= CURVE_STEPS; i++) {
+    const p = curvePoint(g, i / CURVE_STEPS);
+    pts.push({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 });
+  }
+  return { pts: dedupePoints(pts) };
+}
+
+/** The point of a polyline nearest to `p` (where a leader to a line ends). */
+export function nearestPointOnPolyline(pts: Point[], p: Point): Point {
+  let best = pts[0],
+    bd = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i],
+      b = pts[i + 1];
+    const vx = b.x - a.x,
+      vy = b.y - a.y;
+    const l2 = vx * vx + vy * vy;
+    const t = l2 ? clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / l2, 0, 1) : 0;
+    const q = { x: a.x + vx * t, y: a.y + vy * t };
+    const d = Math.hypot(p.x - q.x, p.y - q.y);
+    if (d < bd) {
+      bd = d;
+      best = q;
+    }
+  }
+  return best;
+}
+
+/** The point halfway along a polyline. */
+export function polylineMidpoint(pts: Point[]): Point {
+  const lens = pts.slice(1).map((q, i) => Math.hypot(q.x - pts[i].x, q.y - pts[i].y));
+  let rest = lens.reduce((x, y) => x + y, 0) / 2;
+  for (let i = 0; i < lens.length; i++) {
+    if (rest <= lens[i] && lens[i] > 0) {
+      const k = rest / lens[i];
+      return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * k, y: pts[i].y + (pts[i + 1].y - pts[i].y) * k };
+    }
+    rest -= lens[i];
+  }
+  return pts[pts.length - 1];
 }
 
 export interface BendGeom {

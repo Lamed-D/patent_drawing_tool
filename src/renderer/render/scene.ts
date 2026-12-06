@@ -4,19 +4,23 @@
  * guides. Pure string building, so the same code drives the canvas, PNG / SVG export and tests.
  */
 
-import type { Arrow, Box, PbdState, Point, Tag } from '../../shared/pbd';
+import { ELECTRIC_SHAPES, type Arrow, type Box, type PbdState, type Point, type Tag } from '../../shared/pbd';
 import { compileCached, ExprError } from '../core/expr';
 import {
+  arrowCurve,
   arrowRoute,
+  curvePoint,
   bendGeom,
   clamp,
   cloudPath,
   cylRy,
   isRound,
   labelBackoff,
-  nearestBorderPoint
+  nearestBorderPoint,
+  nearestPointOnPolyline
 } from '../core/geometry';
 import type { GuideLine, GuideSpan } from '../core/guides';
+import { electricSVG, freePath, outline, outlineDetail } from './shapes';
 import { esc, FS, fsOf, lhOf } from './text';
 
 export const SHADOW = 5;
@@ -45,6 +49,12 @@ export interface RenderCtx {
   math(tex: string): MathFragment | null;
   lines: GuideLine[];
   spans: GuideSpan[];
+  /** drawing on the editor canvas (not an export): shows free line ends */
+  screen?: boolean;
+  /** the connect tool is on: free line ends show as rings */
+  connecting?: boolean;
+  /** a connection started on empty canvas: where it starts */
+  sourcePt?: Point | null;
 }
 
 /** A context for export: nothing selected, no guides. */
@@ -161,6 +171,13 @@ export function shapeSVG(b: Box, ox: number, oy: number, fill: string, stroke: s
     const rim = `M ${x} ${y + ry} A ${rx} ${ry} 0 0 0 ${x + w} ${y + ry}`;
     return `<path d="${sil}" fill="${fill}"${st}/>` + (stroke ? `<path d="${rim}" fill="none"${st}/>` : '');
   }
+  const o = outline(b.shape, x, y, w, h);
+  if (o) {
+    const el = o.points
+      ? `<polygon points="${o.points}" fill="${fill}"${st} stroke-linejoin="round"/>`
+      : `<path d="${o.d}" fill="${fill}"${st} stroke-linejoin="round"/>`;
+    return el + (stroke ? outlineDetail({ ...b, x, y }, st) : '');
+  }
   return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"${st}/>`;
 }
 
@@ -276,43 +293,64 @@ const resizeHandle = (b: Box) =>
 const dashedFrame = (b: Box, stroke: string) =>
   `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="${stroke}" stroke-width="1.5" stroke-dasharray="4 4"/>`;
 
-export function renderBox(b: Box, ctx: RenderCtx): string {
-  const sel = ctx.isSelected('box', b.id);
-  const src = ctx.arrowSource === b.id;
-  const stroke = src ? SOURCE : sel ? SEL : 'black';
-  const handle = sel && ctx.selCount === 1 ? resizeHandle(b) : '';
+/** The frame a rotated box's shape is drawn in before rotating: 90° / 270° swap width and height. */
+export function drawFrame(b: Box): Box {
+  if (b.rot !== 90 && b.rot !== 270) return b;
+  const cx = b.x + b.w / 2,
+    cy = b.y + b.h / 2;
+  return { ...b, x: cx - b.h / 2, y: cy - b.w / 2, w: b.h, h: b.w };
+}
+
+/**
+ * The hard shadow offset in the box's own (unrotated) frame, chosen so that after rotation the
+ * shadow still falls to the lower right as patent drawings expect.
+ */
+function shadowVector(rot: number, s: number): { x: number; y: number } {
+  if (rot === 90) return { x: s, y: -s };
+  if (rot === 180) return { x: -s, y: -s };
+  if (rot === 270) return { x: -s, y: s };
+  return { x: s, y: s };
+}
+
+/** Free line end: nothing in the drawing; on screen a small ring while connecting or selected. */
+function anchorSVG(b: Box, ctx: RenderCtx, sel: boolean, src: boolean): string {
+  if (!ctx.screen) return '';
+  const cx = b.x + b.w / 2,
+    cy = b.y + b.h / 2;
+  const ring =
+    sel || src || ctx.connecting
+      ? `<circle cx="${cx}" cy="${cy}" r="5" fill="white" stroke="${src ? SOURCE : sel ? SEL : '#8a96a8'}" stroke-width="2"/>`
+      : '';
+  return `<g data-type="box" data-id="${b.id}" class="el"><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/>${ring}</g>`;
+}
+
+/** Shape, text and decorations of a box in frame `b` (handles and selection frame excluded). */
+function boxBody(b: Box, ctx: RenderCtx, sel: boolean, stroke: string): { body: string; frame: boolean } {
   if (b.shape === 'image') {
-    return `<g data-type="box" data-id="${b.id}" class="el">
-      <image href="${ctx.imageHref(b.imgId)}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none"/>
-      ${sel || src ? dashedFrame(b, stroke) : ''}${handle}
-    </g>`;
+    return {
+      body: `<image href="${ctx.imageHref(b.imgId)}" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" preserveAspectRatio="none"/>`,
+      frame: true
+    };
   }
   if (b.shape === 'person') {
     const label = String(b.text).trim()
       ? `<text x="${b.x + b.w / 2}" y="${b.y + b.h - 2}" text-anchor="middle" font-size="${fsOf(b)}" font-weight="bold"${sel ? ` fill="${SEL}"` : ''}>${esc(b.text)}</text>`
       : '';
-    return `<g data-type="box" data-id="${b.id}" class="el">
-      <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>
-      ${personSVG(b, stroke)}${label}${handle}
-    </g>`;
+    return { body: personSVG(b, stroke) + label, frame: false };
   }
-  if (b.shape === 'plot') {
-    return `<g data-type="box" data-id="${b.id}" class="el">
-      <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>
-      ${plotSVG(b, stroke, ctx)}
-      ${sel || src ? dashedFrame(b, stroke) : ''}${handle}
-    </g>`;
-  }
-  if (b.shape === 'dot') {
-    return `<g data-type="box" data-id="${b.id}" class="el">
-      <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>
-      ${shapeSVG(b, 0, 0, stroke, null)}${handle}
-    </g>`;
+  if (b.shape === 'plot') return { body: plotSVG(b, stroke, ctx), frame: true };
+  if (b.shape === 'dot') return { body: shapeSVG(b, 0, 0, stroke, null), frame: false };
+  if (b.shape && ELECTRIC_SHAPES.includes(b.shape)) return { body: electricSVG(b, stroke), frame: true };
+  if (b.shape === 'free') {
+    const dash = b.dash ? ` stroke-dasharray="12 7"` : '';
+    const fill = b.closed && b.hatch ? (b.hatch === 'dot' ? 'url(#dots)' : 'url(#hatch)') : 'none';
+    return {
+      body: `<path d="${freePath(b)}" fill="${fill}" stroke="${stroke}" stroke-width="${b.lw || 2}" stroke-linejoin="round" stroke-linecap="round"${dash}/>`,
+      frame: true
+    };
   }
   if (b.shape === 'sum' || b.shape === 'mul') {
-    return `<g data-type="box" data-id="${b.id}" class="el">
-      ${shapeSVG(b, 0, 0, b.dash ? 'none' : 'white', stroke)}${operatorSVG(b, stroke)}${handle}
-    </g>`;
+    return { body: shapeSVG(b, 0, 0, b.dash ? 'none' : 'white', stroke) + operatorSVG(b, stroke), frame: false };
   }
   const mathBody = b.math ? mathSVG(b, sel ? SEL : '#000', ctx) : null;
   const lines = String(b.text).split('\n');
@@ -336,18 +374,34 @@ export function renderBox(b: Box, ctx: RenderCtx): string {
     )
     .join('');
   // the shadow grows with the font so it still shows when a big drawing is scaled down in Word
-  const shadowOffset = Math.max(SHADOW, Math.round(fs / 6));
+  const sv = shadowVector(b.rot ?? 0, Math.max(SHADOW, Math.round(fs / 6)));
   const fill = b.dash ? 'none' : b.hatch ? (b.hatch === 'dot' ? 'url(#dots)' : 'url(#hatch)') : 'white';
-  const body = b.noFrame
-    ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>` +
-      (sel || src ? dashedFrame(b, stroke) : '')
-    : (b.dash || b.noShadow || NO_SHADOW.has(b.shape ?? '')
-        ? ''
-        : shapeSVG(b, shadowOffset, shadowOffset, 'black', null)) + shapeSVG(b, 0, 0, fill, stroke);
+  if (b.noFrame) return { body: mathBody || texts, frame: true };
+  const body =
+    (b.dash || b.noShadow || NO_SHADOW.has(b.shape ?? '') ? '' : shapeSVG(b, sv.x, sv.y, 'black', null)) +
+    shapeSVG(b, 0, 0, fill, stroke);
+  return { body: body + (mathBody || texts), frame: false };
+}
+
+const HIT_FRAME = new Set<string>(['person', 'plot', 'dot', 'free', ...ELECTRIC_SHAPES]);
+
+export function renderBox(b: Box, ctx: RenderCtx): string {
+  const sel = ctx.isSelected('box', b.id);
+  const src = ctx.arrowSource === b.id;
+  if (b.shape === 'anchor') return anchorSVG(b, ctx, sel, src);
+  const stroke = src ? SOURCE : sel ? SEL : 'black';
+  const handle = sel && ctx.selCount === 1 ? resizeHandle(b) : '';
+  const rot = b.rot ?? 0;
+  const { body, frame } = boxBody(drawFrame(b), ctx, sel, stroke);
+  const turned = rot ? `<g transform="rotate(${rot} ${b.x + b.w / 2} ${b.y + b.h / 2})">${body}</g>` : body;
+  // outline-only shapes and frameless text stay clickable over their whole frame (as before);
+  // dashed containers (fill none) are not, so clicks inside reach the boxes in them
+  const hit =
+    HIT_FRAME.has(b.shape ?? '') || b.noFrame
+      ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>`
+      : '';
   return `<g data-type="box" data-id="${b.id}" class="el">
-    ${body}
-    ${mathBody || texts}
-    ${handle}
+    ${hit}${turned}${frame && (sel || src) ? dashedFrame(b, stroke) : ''}${handle}
   </g>`;
 }
 
@@ -415,14 +469,29 @@ function arrowLabelSVG(a: Arrow, pts: Point[], col: string, ctx: RenderCtx): str
   </g>`;
 }
 
-export function renderTag(tg: Tag, boxes: Map<number, Box>, ctx: RenderCtx): string {
+/** The route of the arrow a tag points at, or null when the tag points at its box. */
+function tagLine(tg: Tag, boxes: Map<number, Box>, arrows?: Map<number, Arrow>): Point[] | null {
+  if (tg.arrowId === undefined || !arrows) return null;
+  const a = arrows.get(tg.arrowId);
+  const s = a && boxes.get(a.from),
+    t = a && boxes.get(a.to);
+  return a && s && t ? arrowRoute(a, s, t).pts : null;
+}
+
+export function renderTag(tg: Tag, boxes: Map<number, Box>, ctx: RenderCtx, arrows?: Map<number, Arrow>): string {
   const b = boxes.get(tg.boxId);
   if (!b) return '';
   const sel = ctx.isSelected('tag', tg.id);
   const col = sel ? SEL : 'black';
   const fs = fsOf(tg);
   const L = { x: b.x + tg.dx, y: b.y + tg.dy };
-  const A = nearestBorderPoint(b, L);
+  // a numeral on a pen stroke points at the stroke itself, not at its frame
+  const line =
+    tagLine(tg, boxes, arrows) ??
+    (b.shape === 'free' && b.pts && b.pts.length > 1
+      ? b.pts.map(([u, v]) => ({ x: b.x + u * b.w, y: b.y + v * b.h }))
+      : null);
+  const A = line ? nearestPointOnPolyline(line, L) : nearestBorderPoint(b, L);
   const vx = L.x - A.x,
     vy = L.y - A.y;
   const len = Math.hypot(vx, vy) || 1;
@@ -475,6 +544,11 @@ export function arrowHandles(state: PbdState, boxes: Map<number, Box>, ctx: Rend
     ${grip}
   </g>`;
   }
+  const cg = arrowCurve(a, s, t);
+  if (cg) {
+    const m = curvePoint(cg, 0.5);
+    bend = `<circle data-type="curvegrip" data-id="${a.id}" cx="${m.x}" cy="${m.y}" r="7" fill="#f0a000" stroke="white" stroke-width="1.5"/>`;
+  }
   return bend + h(pts[0], 'from') + h(pts[pts.length - 1], 'to');
 }
 
@@ -523,12 +597,18 @@ export function ensureZ(state: PbdState): void {
 export function renderScene(state: PbdState, ctx: RenderCtx): string {
   ensureZ(state);
   const boxes = new Map(state.boxes.map((b) => [b.id, b]));
+  const arrows = new Map(state.arrows.map((a) => [a.id, a]));
   const items: { z: number; s: string }[] = [];
   for (const a of state.arrows) items.push({ z: a.z ?? 0, s: renderArrow(a, boxes, ctx) });
   for (const b of state.boxes) items.push({ z: b.z ?? 0, s: renderBox(b, ctx) });
-  for (const t of state.tags) items.push({ z: t.z ?? 0, s: renderTag(t, boxes, ctx) });
+  for (const t of state.tags) items.push({ z: t.z ?? 0, s: renderTag(t, boxes, ctx, arrows) });
   items.sort((p, q) => p.z - q.z);
-  return DEFS + items.map((i) => i.s).join('') + arrowHandles(state, boxes, ctx) + guideOverlay(ctx.lines, ctx.spans);
+  const src = ctx.sourcePt
+    ? `<circle cx="${ctx.sourcePt.x}" cy="${ctx.sourcePt.y}" r="5" fill="white" stroke="${SOURCE}" stroke-width="2"/>`
+    : '';
+  return (
+    DEFS + items.map((i) => i.s).join('') + arrowHandles(state, boxes, ctx) + src + guideOverlay(ctx.lines, ctx.spans)
+  );
 }
 
 /** Right / bottom extent of the content (boxes and tag labels), for sizing the canvas. */

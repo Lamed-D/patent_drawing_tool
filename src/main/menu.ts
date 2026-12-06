@@ -134,6 +134,8 @@ export function buildMenu(): void {
         cmd('가로 등간격 분배', 'distribute-h'),
         cmd('세로 등간격 분배', 'distribute-v'),
         { type: 'separator' },
+        cmd('90° 회전', 'rotate', 'CmdOrCtrl+R'),
+        { type: 'separator' },
         cmd('맨 앞으로', 'bring-front', 'CmdOrCtrl+]'),
         cmd('맨 뒤로', 'send-back', 'CmdOrCtrl+[')
       ]
@@ -150,6 +152,8 @@ export function buildMenu(): void {
         { type: 'separator' },
         cmd('격자 표시', 'toggle-grid', "CmdOrCtrl+'"),
         cmd('스마트 가이드', 'toggle-guides', 'CmdOrCtrl+;'),
+        { type: 'separator' },
+        cmd('용지 회전 (내보내기: 없음 → 90° → 270°)', 'page-rotate'),
         { type: 'separator' },
         { role: 'togglefullscreen', label: '전체 화면' },
         ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' as const, label: '개발자 도구' }])

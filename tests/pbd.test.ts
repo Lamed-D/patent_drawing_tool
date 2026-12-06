@@ -60,7 +60,7 @@ describe('parsePbd', () => {
   it('keeps nextId clear of image ids and reports bad entries', () => {
     const { state, images, warnings } = parsePbd(
       JSON.stringify({
-        boxes: [{ id: 1, x: 'a', y: 0, w: 10, h: 10, text: 3, shape: 'hexagon', imgId: 'i40' }],
+        boxes: [{ id: 1, x: 'a', y: 0, w: 10, h: 10, text: 3, shape: 'heptagon', imgId: 'i40' }],
         arrows: [
           { id: 2, from: 1 },
           { id: 4, from: 1, to: 99, via: [{ x: 1 }] }
@@ -132,5 +132,44 @@ describe('serializePbd', () => {
   it('isEmptyState', () => {
     expect(isEmptyState(emptyState())).toBe(true);
     expect(isEmptyState({ ...emptyState(), boxes: [{ id: 1, x: 0, y: 0, w: 1, h: 1, text: '' }] })).toBe(false);
+  });
+});
+
+describe('0.1.2 extensions (additive only)', () => {
+  it('keeps rot, tag arrowId and pageRot, and drops invalid values with warnings', () => {
+    const text = JSON.stringify({
+      boxes: [
+        { id: 1, x: 0, y: 0, w: 10, h: 10, text: '', shape: 'anchor', noFrame: true },
+        { id: 2, x: 0, y: 0, w: 10, h: 10, text: 'T', shape: 'triangle', rot: 90 },
+        { id: 3, x: 0, y: 0, w: 10, h: 10, text: 'X', rot: 45 }
+      ],
+      arrows: [{ id: 4, from: 1, to: 2 }],
+      tags: [
+        { id: 5, boxId: 1, arrowId: 4, label: '100', dx: 0, dy: 0 },
+        { id: 6, boxId: 2, arrowId: 99, label: '110', dx: 0, dy: 0 }
+      ],
+      nextId: 7,
+      pageRot: 90
+    });
+    const { state, warnings } = parsePbd(text);
+    expect(state.boxes[1].rot).toBe(90);
+    expect('rot' in state.boxes[2]).toBe(false);
+    expect(state.tags[0].arrowId).toBe(4);
+    expect('arrowId' in state.tags[1]).toBe(false);
+    expect(state.pageRot).toBe(90);
+    expect(warnings).toHaveLength(2);
+    expect(parsePbd(JSON.stringify({ boxes: [], pageRot: 45 })).state.pageRot).toBeUndefined();
+  });
+
+  it('never changes what older files mean (examples round-trip byte for byte)', () => {
+    for (const name of [
+      'simple_blockdiagram.pbd',
+      'system_architecture.pbd',
+      'signal_processing.pbd',
+      'free_drawing.pbd'
+    ]) {
+      const text = example(name);
+      expect(serializePbd(parsePbd(text).state, new Map())).toBe(JSON.stringify(JSON.parse(text), null, 2));
+    }
   });
 });

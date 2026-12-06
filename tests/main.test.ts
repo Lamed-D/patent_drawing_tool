@@ -23,6 +23,14 @@ describe('parseRenderArgs', () => {
   it('reports usage errors', () => {
     expect(parseRenderArgs(['exe', '--render', 'a.pbd'])).toHaveProperty('error');
     expect(parseRenderArgs(['exe', '--render', 'a.pbd', 'b.png', '--scale', '99'])).toHaveProperty('error');
+    expect(parseRenderArgs(['exe', '--render', 'a.pbd', 'b.png', '--rotate', '45'])).toHaveProperty('error');
+  });
+  it('reads --rotate for a page turned on export', () => {
+    expect(parseRenderArgs(['exe', '--render', '--rotate', '90', 'a.pbd', 'b.png'])).toMatchObject({
+      input: resolve('a.pbd'),
+      rotate: 90
+    });
+    expect(parseRenderArgs(['exe', '--render', 'a.pbd', 'b.png', '--rotate', '0'])).toMatchObject({ rotate: 0 });
   });
 });
 

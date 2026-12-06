@@ -61,6 +61,8 @@ export type MenuCommand =
   | 'align-bottom'
   | 'distribute-h'
   | 'distribute-v'
+  | 'rotate'
+  | 'page-rotate'
   | 'bring-front'
   | 'send-back'
   | 'zoom-in'
