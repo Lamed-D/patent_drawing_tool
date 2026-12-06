@@ -4,8 +4,18 @@
  * guides. Pure string building, so the same code drives the canvas, PNG / SVG export and tests.
  */
 
-import type { Arrow, Box, PbdState, Tag } from '../../shared/pbd';
-import { arrowRoute, bendGeom, clamp, cloudPath, cylRy, labelBackoff, nearestBorderPoint } from '../core/geometry';
+import type { Arrow, Box, PbdState, Point, Tag } from '../../shared/pbd';
+import { compileCached, ExprError } from '../core/expr';
+import {
+  arrowRoute,
+  bendGeom,
+  clamp,
+  cloudPath,
+  cylRy,
+  isRound,
+  labelBackoff,
+  nearestBorderPoint
+} from '../core/geometry';
 import type { GuideLine, GuideSpan } from '../core/guides';
 import { esc, FS, fsOf, lhOf } from './text';
 
@@ -43,8 +53,8 @@ export function exportCtx(base: Pick<RenderCtx, 'imageHref' | 'textWidth' | 'mat
 }
 
 export const DEFS = `<defs>
-    <marker id="ah" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="6" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L12,5 L0,10 Z" fill="black"/></marker>
-    <marker id="ah-sel" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="6" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L12,5 L0,10 Z" fill="${SEL}"/></marker>
+    <marker id="ah" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="6" markerHeight="5" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M0,0 L12,5 L0,10 Z" fill="black"/></marker>
+    <marker id="ah-sel" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="6" markerHeight="5" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M0,0 L12,5 L0,10 Z" fill="${SEL}"/></marker>
     <pattern id="hatch" width="30" height="30" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="30" height="30" fill="white"/><line x1="0" y1="0" x2="0" y2="30" stroke="black" stroke-width="0.9"/></pattern>
     <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="white"/><circle cx="3.5" cy="3.5" r="1.1" fill="black"/></pattern>
   </defs>`;
@@ -52,6 +62,55 @@ export const DEFS = `<defs>
 export function arrowWidth(a: Arrow | null | undefined): number {
   return a && typeof a.lw === 'number' ? clamp(a.lw, ARROW_WIDTH_MIN, ARROW_WIDTH_MAX) : ARROW_WIDTH_DEFAULT;
 }
+
+// ---------- labels: plain text or $LaTeX$ ----------
+const MATH_LABEL = /^\$([\s\S]+)\$$/;
+
+/** The TeX source of a label written as `$…$`, or null for plain text. */
+export function labelTex(text: string): string | null {
+  const m = MATH_LABEL.exec(String(text).trim());
+  return m ? m[1] : null;
+}
+
+/** Width of a label as drawn by {@link labelSVG}. */
+export function labelWidth(text: string, fs: number, ctx: Pick<RenderCtx, 'math' | 'textWidth'>): number {
+  const tex = labelTex(text);
+  const f = tex ? ctx.math(tex) : null;
+  return f ? (f.vb[2] * fs) / 1000 : ctx.textWidth(tex ?? text, fs);
+}
+
+/**
+ * A one-line label centred vertically on `y`; `anchor` places `x` at its start, middle or end.
+ * `$…$` labels are typeset with MathJax (subscripts like `$S_{d1}$`, Greek letters like `$\alpha_1$`).
+ */
+export function labelSVG(
+  text: string,
+  x: number,
+  y: number,
+  fs: number,
+  col: string,
+  anchor: 'start' | 'middle' | 'end',
+  ctx: Pick<RenderCtx, 'math' | 'textWidth'>,
+  weight: 'bold' | 'normal' = 'bold'
+): string {
+  const tex = labelTex(text);
+  const f = tex ? ctx.math(tex) : null;
+  if (f) {
+    const s = fs / 1000;
+    const w = f.vb[2] * s,
+      h = f.vb[3] * s;
+    const x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+    return (
+      `<g transform="translate(${x0 - s * f.vb[0]} ${y - h / 2 - s * f.vb[1]}) scale(${s})"` +
+      ` style="color:${col}">${f.inner}</g>`
+    );
+  }
+  const shown = tex ?? text; // MathJax not ready / bad TeX: show the source without the $ signs
+  return `<text x="${x}" y="${y}" text-anchor="${anchor}" dominant-baseline="central" font-size="${fs}" font-weight="${weight}" fill="${col}">${esc(shown)}</text>`;
+}
+
+/** Shapes drawn without the hard shadow: operator circles, points, graphs, triangles, clouds. */
+const NO_SHADOW = new Set(['cloud', 'sum', 'mul', 'dot', 'triangle', 'plot']);
 
 /** Person icon: a head circle over one closed upper-body outline; outline only, no shadow. */
 function personSVG(b: Box, stroke: string): string {
@@ -89,6 +148,12 @@ export function shapeSVG(b: Box, ox: number, oy: number, fill: string, stroke: s
   if (b.shape === 'cloud') {
     return `<path d="${cloudPath(b, ox, oy)}" fill="${fill}"${st}/>`;
   }
+  if (isRound(b)) {
+    return `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="${fill}"${st}/>`;
+  }
+  if (b.shape === 'triangle') {
+    return `<polygon points="${x + w / 2},${y} ${x + w},${y + h} ${x},${y + h}" fill="${fill}"${st} stroke-linejoin="round"/>`;
+  }
   if (b.shape === 'cylinder') {
     const ry = cylRy(b),
       rx = w / 2;
@@ -111,6 +176,98 @@ function mathSVG(b: Box, col: string, ctx: RenderCtx): string | null {
   return (
     `<g transform="translate(${x0 - s * f.vb[0]} ${y0 - s * f.vb[1]}) scale(${s})"` +
     ` style="color:${col}">${f.inner}</g>`
+  );
+}
+
+/** ⊕ / ⊗: the cross or saltire inside a junction circle. */
+function operatorSVG(b: Box, col: string): string {
+  const cx = b.x + b.w / 2,
+    cy = b.y + b.h / 2;
+  const r = Math.min(b.w, b.h) / 2;
+  const k = b.shape === 'mul' ? r * 0.38 : r * 0.5;
+  const sw = b.lw || 2;
+  const d =
+    b.shape === 'mul'
+      ? `M ${cx - k} ${cy - k} L ${cx + k} ${cy + k} M ${cx + k} ${cy - k} L ${cx - k} ${cy + k}`
+      : `M ${cx - k} ${cy} L ${cx + k} ${cy} M ${cx} ${cy - k} L ${cx} ${cy + k}`;
+  return `<path d="${d}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>`;
+}
+
+const PLOT_AXIS_W = 1.5;
+const f2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A small filled arrow head at `tip`, pointing along (ux, uy). */
+function headPolygon(tip: Point, ux: number, uy: number, len: number, col: string): string {
+  const half = len * 0.38;
+  const bx = tip.x - ux * len,
+    by = tip.y - uy * len;
+  return `<polygon points="${f2(tip.x)},${f2(tip.y)} ${f2(bx - uy * half)},${f2(by + ux * half)} ${f2(bx + uy * half)},${f2(by - ux * half)}" fill="${col}"/>`;
+}
+
+/**
+ * Graph box: axes with heads, optional axis / origin names and the curve of `text` as an
+ * expression of t (0 … tMax across the width), scaled to fit the height. Empty text = axes only.
+ */
+export function plotSVG(b: Box, col: string, ctx: Pick<RenderCtx, 'math' | 'textWidth'>): string {
+  const fs = fsOf(b);
+  const yl = b.yLabel || '',
+    xl = b.xLabel || '',
+    ol = b.oLabel || '';
+  const leftW = Math.max(yl ? labelWidth(yl, fs, ctx) : 0, ol ? labelWidth(ol, fs, ctx) : 0);
+  const x0 = b.x + (leftW ? leftW + 8 : 6);
+  const right = b.x + b.w - (xl ? labelWidth(xl, fs, ctx) + 8 : 2);
+  const top = b.y + 2;
+  const bottomPad = b.origin === 'bottom' ? (ol || xl ? fs + 4 : 10) : 2;
+  const axisY = b.origin === 'bottom' ? b.y + b.h - bottomPad : b.y + b.h / 2;
+  const yEnd = b.origin === 'bottom' ? axisY + 8 : b.y + b.h;
+  const head = 10;
+  let out =
+    `<path d="M ${f2(x0)} ${f2(yEnd)} L ${f2(x0)} ${f2(top + head - 1)} M ${f2(x0 - 8)} ${f2(axisY)} L ${f2(right - head + 1)} ${f2(axisY)}"` +
+    ` fill="none" stroke="${col}" stroke-width="${PLOT_AXIS_W}"/>` +
+    headPolygon({ x: x0, y: top }, 0, -1, head, col) +
+    headPolygon({ x: right, y: axisY }, 1, 0, head, col);
+  if (yl) out += labelSVG(yl, x0 - 6, top + fs * 0.6, fs, col, 'end', ctx, 'normal');
+  if (xl) out += labelSVG(xl, right + 6, axisY + fs * 0.7, fs, col, 'start', ctx, 'normal');
+  if (ol) out += labelSVG(ol, x0 - 6, axisY + fs * 0.7, fs, col, 'end', ctx, 'normal');
+
+  const src = String(b.text).trim();
+  if (!src) return out;
+  const fn = compileCached(src);
+  if (fn instanceof ExprError) {
+    return (
+      out +
+      `<text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 - fs}" text-anchor="middle" font-size="${Math.min(fs, 14)}" fill="#d22">식 오류: ${esc(fn.message)}</text>`
+    );
+  }
+  const tMax = typeof b.tMax === 'number' && b.tMax > 0 ? b.tMax : 10;
+  const xa = x0 + 2,
+    xb = right - head - 4;
+  const n = clamp(Math.round((xb - xa) * 1.5), 60, 1500);
+  const vs: number[] = [];
+  let amp = 0;
+  for (let i = 0; i <= n; i++) {
+    const v = fn((i / n) * tMax);
+    vs.push(v);
+    if (Number.isFinite(v)) amp = Math.max(amp, Math.abs(v));
+  }
+  const room = axisY - top - head - 4;
+  const k = amp > 0 ? room / amp : 0;
+  let d = '',
+    pen = false;
+  for (let i = 0; i <= n; i++) {
+    const v = vs[i];
+    if (!Number.isFinite(v)) {
+      pen = false;
+      continue;
+    }
+    const px = xa + ((xb - xa) * i) / n,
+      py = axisY - v * k;
+    d += `${pen ? 'L' : 'M'} ${f2(px)} ${f2(py)} `;
+    pen = true;
+  }
+  return (
+    out +
+    `<path d="${d.trim()}" fill="none" stroke="${col}" stroke-width="${b.lw || 2}" stroke-linejoin="round" stroke-linecap="round"/>`
   );
 }
 
@@ -139,6 +296,24 @@ export function renderBox(b: Box, ctx: RenderCtx): string {
       ${personSVG(b, stroke)}${label}${handle}
     </g>`;
   }
+  if (b.shape === 'plot') {
+    return `<g data-type="box" data-id="${b.id}" class="el">
+      <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>
+      ${plotSVG(b, stroke, ctx)}
+      ${sel || src ? dashedFrame(b, stroke) : ''}${handle}
+    </g>`;
+  }
+  if (b.shape === 'dot') {
+    return `<g data-type="box" data-id="${b.id}" class="el">
+      <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>
+      ${shapeSVG(b, 0, 0, stroke, null)}${handle}
+    </g>`;
+  }
+  if (b.shape === 'sum' || b.shape === 'mul') {
+    return `<g data-type="box" data-id="${b.id}" class="el">
+      ${shapeSVG(b, 0, 0, b.dash ? 'none' : 'white', stroke)}${operatorSVG(b, stroke)}${handle}
+    </g>`;
+  }
   const mathBody = b.math ? mathSVG(b, sel ? SEL : '#000', ctx) : null;
   const lines = String(b.text).split('\n');
   const fs = fsOf(b),
@@ -150,7 +325,9 @@ export function renderBox(b: Box, ctx: RenderCtx): string {
       ? b.y + cylRy(b) + b.h / 2
       : b.shape === 'cloud'
         ? b.y + b.h * 0.58
-        : b.y + b.h / 2;
+        : b.shape === 'triangle'
+          ? b.y + b.h * 0.66
+          : b.y + b.h / 2;
   const y0 = cy - ((lines.length - 1) * lh) / 2;
   const texts = lines
     .map(
@@ -164,8 +341,9 @@ export function renderBox(b: Box, ctx: RenderCtx): string {
   const body = b.noFrame
     ? `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="transparent"/>` +
       (sel || src ? dashedFrame(b, stroke) : '')
-    : (b.dash || b.noShadow || b.shape === 'cloud' ? '' : shapeSVG(b, shadowOffset, shadowOffset, 'black', null)) +
-      shapeSVG(b, 0, 0, fill, stroke);
+    : (b.dash || b.noShadow || NO_SHADOW.has(b.shape ?? '')
+        ? ''
+        : shapeSVG(b, shadowOffset, shadowOffset, 'black', null)) + shapeSVG(b, 0, 0, fill, stroke);
   return `<g data-type="box" data-id="${b.id}" class="el">
     ${body}
     ${mathBody || texts}
@@ -182,9 +360,58 @@ export function renderArrow(a: Arrow, boxes: Map<number, Box>, ctx: RenderCtx): 
   const d = 'M ' + pts.map((p) => `${p.x} ${p.y}`).join(' L ');
   const col = sel ? SEL : 'black';
   const lw = arrowWidth(a);
+  const m = `url(#${sel ? 'ah-sel' : 'ah'})`;
+  const head = a.head || 'end';
+  const markers =
+    (head === 'end' || head === 'both' ? ` marker-end="${m}"` : '') +
+    (head === 'start' || head === 'both' ? ` marker-start="${m}"` : '');
   return `<g data-type="arrow" data-id="${a.id}" class="el">
     <path d="${d}" fill="none" stroke="transparent" stroke-width="${Math.max(14, lw + 12)}"/>
-    <path d="${d}" fill="none" stroke="${col}" stroke-width="${lw}"${a.dash ? ` stroke-dasharray="${lw * 5.5} ${lw * 3.5}"` : ''} marker-end="url(#${sel ? 'ah-sel' : 'ah'})"/>
+    <path d="${d}" fill="none" stroke="${col}" stroke-width="${lw}"${a.dash ? ` stroke-dasharray="${lw * 5.5} ${lw * 3.5}"` : ''}${markers}/>
+    ${arrowLabelSVG(a, pts, col, ctx)}
+  </g>`;
+}
+
+/**
+ * Where an arrow's label goes: beside the middle of its longest segment (right of a vertical
+ * segment, above a horizontal one), moved by the label's own ldx / ldy.
+ */
+export function arrowLabelPos(a: Arrow, pts: Point[]): { x: number; y: number; anchor: 'start' | 'middle' | 'end' } {
+  let best = 0,
+    bl = -1;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const l = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    if (l > bl) {
+      bl = l;
+      best = i;
+    }
+  }
+  const p = pts[best],
+    q = pts[best + 1] ?? p;
+  const mx = (p.x + q.x) / 2,
+    my = (p.y + q.y) / 2;
+  const fs = fsOf(a);
+  const gap = arrowWidth(a) / 2 + 6;
+  const vertical = Math.abs(q.x - p.x) < Math.abs(q.y - p.y);
+  const base = vertical
+    ? { x: mx + gap, y: my, anchor: 'start' as const }
+    : { x: mx, y: my - gap - fs * 0.55, anchor: 'middle' as const };
+  return { x: base.x + (a.ldx ?? 0), y: base.y + (a.ldy ?? 0), anchor: base.anchor };
+}
+
+function arrowLabelSVG(a: Arrow, pts: Point[], col: string, ctx: RenderCtx): string {
+  const text = typeof a.label === 'string' ? a.label : '';
+  if (!text.trim()) return '';
+  const fs = fsOf(a);
+  const pos = arrowLabelPos(a, pts);
+  const lines = labelTex(text) ? [text] : text.split('\n');
+  const lh = lhOf(a);
+  const y0 = pos.y - ((lines.length - 1) * lh) / 2;
+  const w = Math.max(...lines.map((ln) => labelWidth(ln, fs, ctx)));
+  const xs = pos.anchor === 'start' ? pos.x : pos.anchor === 'end' ? pos.x - w : pos.x - w / 2;
+  return `<g data-type="alabel" data-id="${a.id}">
+    <rect x="${xs - 3}" y="${y0 - lh / 2 - 2}" width="${w + 6}" height="${(lines.length - 1) * lh + Math.max(lh, fs * 1.4) + 4}" fill="transparent"/>
+    ${lines.map((ln, i) => labelSVG(ln, pos.x, y0 + i * lh, fs, col, pos.anchor, ctx)).join('')}
   </g>`;
 }
 
@@ -201,7 +428,7 @@ export function renderTag(tg: Tag, boxes: Map<number, Box>, ctx: RenderCtx): str
   const len = Math.hypot(vx, vy) || 1;
   const ux = vx / len,
     uy = vy / len;
-  const tw = ctx.textWidth(tg.label, fs);
+  const tw = labelWidth(tg.label, fs, ctx);
   const back = labelBackoff(tw, fs, ux, uy);
   // ul: numerals for a whole (1000, 2000) are underlined by convention; drawn by hand because
   // text-decoration follows the alphabetic baseline, which sits above the text with central baseline
@@ -209,7 +436,7 @@ export function renderTag(tg: Tag, boxes: Map<number, Box>, ctx: RenderCtx): str
   const ul = tg.ul
     ? `<line x1="${L.x - tw / 2}" y1="${ulY}" x2="${L.x + tw / 2}" y2="${ulY}" stroke="${col}" stroke-width="${Math.max(1.5, fs / 14)}"/>`
     : '';
-  const text = `<text x="${L.x}" y="${L.y}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="bold" fill="${col}">${esc(tg.label)}</text>${ul}`;
+  const text = labelSVG(tg.label, L.x, L.y, fs, col, 'middle', ctx) + ul;
   if (len - back < 6) return `<g data-type="tag" data-id="${tg.id}" class="el">${text}</g>`;
   const end = { x: L.x - ux * back, y: L.y - uy * back };
   const l2 = len - back;

@@ -4,9 +4,9 @@ cd /d "%~dp0"
 title Patent Drawing Tool - Build Windows exe
 rem Usage: build.bat [all^|installer^|portable^|zip^|dir] [--no-pause]
 rem   all       (default) installer + portable exe + zip
-rem   installer PatentDrawingTool-Setup-x.y.z.exe
-rem   portable  PatentDrawingTool-Portable-x.y.z.exe (single exe, no install)
-rem   zip       PatentDrawingTool-x.y.z-win-x64.zip
+rem   installer PatentDrawingTool-Setup-{version}.exe
+rem   portable  PatentDrawingTool-Portable-{version}.exe (single exe, no install)
+rem   zip       PatentDrawingTool-{version}-win-x64.zip
 rem   dir       unpacked folder only (fast, for testing)
 rem   macOS / Linux packages are built by GitHub Actions (push a v* tag), see docs\BUILD.md.
 

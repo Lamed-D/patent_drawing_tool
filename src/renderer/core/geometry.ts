@@ -4,7 +4,10 @@
  * back-off. Ported unchanged in behaviour from the original patent-block-diagram-app.
  */
 
-import type { Arrow, Box, Point } from '../../shared/pbd';
+import { ROUND_SHAPES, type Arrow, type Box, type Point } from '../../shared/pbd';
+
+/** Circles, ⊕ / ⊗ junctions and points: their outline is the ellipse inscribed in the box. */
+export const isRound = (b: Box): boolean => !!b.shape && ROUND_SHAPES.includes(b.shape);
 
 export const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 export const GRID = 5;
@@ -24,6 +27,10 @@ export function borderPoint(b: Box, p: Point): Point {
     const k = Math.abs(dx) / (b.w / 2) + Math.abs(dy) / (b.h / 2);
     return { x: c.x + dx / k, y: c.y + dy / k };
   }
+  if (isRound(b)) {
+    const k = Math.hypot(dx / (b.w / 2), dy / (b.h / 2));
+    return { x: c.x + dx / k, y: c.y + dy / k };
+  }
   const sx = dx !== 0 ? b.w / 2 / Math.abs(dx) : Infinity;
   const sy = dy !== 0 ? b.h / 2 / Math.abs(dy) : Infinity;
   const s = Math.min(sx, sy);
@@ -32,7 +39,7 @@ export function borderPoint(b: Box, p: Point): Point {
 
 /** The point of the outline nearest to `p` (where a reference tag's leader line starts). */
 export function nearestBorderPoint(b: Box, p: Point): Point {
-  if (b.shape === 'diamond') return borderPoint(b, p);
+  if (b.shape === 'diamond' || isRound(b)) return borderPoint(b, p);
   const x = clamp(p.x, b.x, b.x + b.w);
   const y = clamp(p.y, b.y, b.y + b.h);
   if (x !== p.x || y !== p.y) return { x, y };

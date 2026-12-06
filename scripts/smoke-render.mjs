@@ -22,7 +22,9 @@ const jobs = [
   ['examples/system_architecture.pbd', 'system.png', 3],
   ['examples/system_architecture.pbd', 'system.svg', 1],
   ['tests/fixtures/math-hatch.pbd', 'math-hatch.png', 2],
-  ['tests/fixtures/math-hatch.pbd', 'math-hatch.svg', 1]
+  ['tests/fixtures/math-hatch.pbd', 'math-hatch.svg', 1],
+  ['examples/signal_processing.pbd', 'signal.png', 2],
+  ['examples/signal_processing.pbd', 'math-signal.svg', 1]
 ];
 
 let failed = 0;

@@ -26,6 +26,14 @@
           <button id="btn-text" title="테두리 없는 글자 (주석·라벨)">텍스트</button>
           <button id="btn-image" title="이미지 파일 넣기 (끌어다 놓기·Ctrl+V 붙여넣기도 됨)">이미지</button>
         </div>
+        <div class="group" title="신호·수식 도면">
+          <button id="btn-circle" title="원 (노드·상태)">원</button>
+          <button id="btn-sum" title="덧셈 결합점 ⊕ (합산기)">⊕</button>
+          <button id="btn-mul" title="곱셈 결합점 ⊗ (곱셈기·믹서)">⊗</button>
+          <button id="btn-triangle" title="삼각형 (증폭기·도형)">삼각형</button>
+          <button id="btn-dot" title="점 (좌표 위의 점·분기점)">점</button>
+          <button id="btn-plot" title="그래프: 축과 수식 곡선 (편집칸에 t의 식, 예: sin(t)+0.3noise(8t))">그래프</button>
+        </div>
         <div class="group">
           <button id="btn-arrow" title="시작 도형 → 끝 도형 클릭. Shift+클릭으로 이어서 연결">화살표 연결</button>
           <button id="btn-tag" title="선택한 도형에 도면부호(100, 110 …) 태그">부호 태그</button>
@@ -61,6 +69,7 @@
       <div class="row">
         <div class="group" title="화살표">
           <button id="btn-style" title="직선 ⇄ 직각 꺾임">직선 ⇄ 직각</button>
+          <button id="btn-head" title="화살촉: 끝 → 양쪽 → 없음(연결선) → 시작">화살촉</button>
           <button id="btn-as-down" title="선과 화살촉을 함께 작게">화살표⁻</button>
           <span id="as-label" class="num">-</span>
           <button id="btn-as-up" title="선과 화살촉을 함께 크게">화살표⁺</button>
@@ -73,6 +82,10 @@
           <button id="btn-hatch" title="흰칠 → 빗금 → 점무늬 순환. 표 머리행·합계행 강조용">채움 바꾸기</button>
           <button id="btn-math" title="박스 글자를 LaTeX 수식으로 조판">수식 ⇄ 글자</button>
         </div>
+        <div class="group" title="그래프">
+          <button id="btn-axes" title="그래프의 가로축·세로축·원점 이름 ($…$ = 수식)">축 이름</button>
+          <button id="btn-origin" title="가로축 위치: 가운데(신호 파형) ⇄ 아래(좌표 평면)">축 위치</button>
+        </div>
         <div class="group" title="글자 크기">
           <button id="btn-fs-down" title="글자 작게">가⁻</button>
           <span id="fs-label" class="num">-</span>
@@ -84,7 +97,7 @@
           <input id="tol" type="number" min="0" max="255" step="5" value="30" title="색 허용오차 (JPEG·안티에일리어싱은 값을 올린다)" />
           <button id="btn-img-reset" title="투명 처리 전 원본 이미지로">이미지 원본</button>
         </div>
-        <textarea id="edit-text" rows="2" placeholder="박스·부호를 선택하면 여기서 글자 편집 (더블클릭·F2로 제자리 편집)" disabled></textarea>
+        <textarea id="edit-text" rows="2" placeholder="박스·부호·화살표를 선택하면 여기서 글자 편집 (더블클릭·F2로 제자리 편집)" disabled></textarea>
       </div>
     </div>
     <div id="workspace">
@@ -168,6 +181,9 @@
         <tr><th>도형 생성</th><td>툴바 버튼, 빈 곳 더블클릭(사각형)</td></tr>
         <tr><th>글자 편집</th><td>도형 더블클릭 / F2 / 툴바 편집칸 (제자리 편집은 Ctrl+Enter로 확정)</td></tr>
         <tr><th>화살표</th><td><kbd>화살표 연결</kbd> → 시작 도형 → 끝 도형. Shift+클릭이면 이어서 계속 연결</td></tr>
+        <tr><th>화살표 글자</th><td>화살표 더블클릭(또는 선택 후 F2·편집칸)으로 신호 이름 입력, 글자를 끌어 위치 조절. <kbd>화살촉</kbd>으로 양쪽·없음(연결선)</td></tr>
+        <tr><th>수식 라벨</th><td>부호·화살표 글자·축 이름을 <code>$S_{d1}$</code>, <code>$\alpha_1$</code>처럼 $…$로 감싸면 LaTeX로 조판</td></tr>
+        <tr><th>그래프</th><td><kbd>그래프</kbd> → 편집칸에 t의 식(sin, cos, exp, noise, square, saw, step, gauss …). <kbd>축 이름</kbd>·<kbd>축 위치</kbd></td></tr>
         <tr><th>꺾임·끝점 조절</th><td>화살표 선택 → 파란 끝점 / 주황 손잡이를 끌기. <kbd>경로 자동</kbd>으로 되돌림</td></tr>
         <tr><th>선택</th><td>클릭, Shift+클릭(추가/해제), 빈 곳에서 끌어 범위 선택, Ctrl+A 전체</td></tr>
         <tr><th>이동</th><td>끌기(붉은 파선=정렬, 양끝 화살표=등간격, Alt=해제), 방향키 1px, Shift+방향키 10px</td></tr>

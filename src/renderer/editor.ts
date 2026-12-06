@@ -6,7 +6,7 @@
 
 import { baseName } from '../shared/folder';
 import type { Api, ExportKind, MenuCommand, OpenedFile } from '../shared/ipc';
-import { emptyState, isEmptyState, parsePbd, PbdError, serializePbd } from '../shared/pbd';
+import { ARROW_HEADS, emptyState, isEmptyState, parsePbd, PbdError, serializePbd } from '../shared/pbd';
 import type { Arrow, Box, PbdState, Shape, Tag } from '../shared/pbd';
 import { alignBoxes, distributeBoxes, type AlignMode } from './core/arrange';
 import { arrowRoute, bendGeom, boundsOf, clamp, snap } from './core/geometry';
@@ -16,6 +16,7 @@ import { mathFragment, onMathReady, whenMathReady } from './render/math';
 import {
   ARROW_WIDTH_MAX,
   ARROW_WIDTH_MIN,
+  arrowLabelPos,
   arrowWidth,
   contentExtent,
   ensureZ,
@@ -271,6 +272,10 @@ function syncToolbar() {
   btn('btn-img-reset').disabled = !boxes.some((b) => b.shape === 'image' && b.origImgId && b.imgId !== b.origImgId);
   const arrowSel = selection?.type === 'arrow' ? arrowById(selection.id) : undefined;
   btn('btn-style').disabled = !arrowSel;
+  btn('btn-head').disabled = !selectedArrows().length;
+  const plots = boxes.filter((b) => b.shape === 'plot');
+  btn('btn-axes').disabled = plots.length !== 1;
+  btn('btn-origin').disabled = !plots.length;
   const hasArrow = selectedArrows().length > 0;
   for (const id of ['btn-as-down', 'btn-as-up', 'btn-as-reset']) btn(id).disabled = !hasArrow;
   $('as-label').textContent = arrowSizeLabel();
@@ -290,22 +295,60 @@ function syncToolbar() {
   $('sel-label').textContent = multi.length > 1 ? `${multi.length}개 선택` : multi.length ? '1개 선택' : '';
 }
 
-function editTarget(): Box | Tag | null {
+/** Shapes without editable text (the ⊕ / ⊗ symbol or the point is the whole drawing). */
+const NO_TEXT_SHAPES = new Set(['image', 'sum', 'mul', 'dot']);
+
+interface EditTarget {
+  kind: 'box' | 'tag' | 'arrow';
+  el: Box | Tag | Arrow;
+  get(): string;
+  set(v: string): void;
+}
+
+/** What the toolbar edit field / F2 edits: box text (graph: its formula), tag label or arrow label. */
+function editTarget(): EditTarget | null {
   if (!selection || multi.length > 1) return null;
   if (selection.type === 'box') {
     const b = boxById(selection.id);
-    return b && b.shape !== 'image' ? b : null;
+    if (!b || NO_TEXT_SHAPES.has(b.shape ?? '')) return null;
+    return { kind: 'box', el: b, get: () => b.text, set: (v) => (b.text = v) };
   }
-  if (selection.type === 'tag') return tagById(selection.id) ?? null;
-  return null;
+  if (selection.type === 'tag') {
+    const t = tagById(selection.id);
+    return t ? { kind: 'tag', el: t, get: () => t.label, set: (v) => (t.label = v) } : null;
+  }
+  const a = arrowById(selection.id);
+  if (!a) return null;
+  return {
+    kind: 'arrow',
+    el: a,
+    get: () => a.label ?? '',
+    set: (v) => {
+      if (v) a.label = v;
+      else delete a.label;
+    }
+  };
+}
+
+function editInPlace(t: EditTarget) {
+  if (t.kind === 'box') editBoxText(t.el as Box);
+  else if (t.kind === 'tag') editTagLabel(t.el as Tag);
+  else editArrowLabel(t.el as Arrow);
 }
 
 function syncEditField() {
   const et = $<HTMLTextAreaElement>('edit-text');
   const target = editTarget();
   et.disabled = !target;
+  const b = target?.kind === 'box' ? (target.el as Box) : null;
+  et.placeholder =
+    b?.shape === 'plot'
+      ? '그래프 식 (t의 함수): 예) sin(t) + 0.3sin(7t) + 0.2noise(6t)'
+      : target?.kind === 'arrow'
+        ? '화살표 글자 (신호 이름). $S_{d1}$처럼 $…$로 감싸면 수식'
+        : '박스·부호·화살표를 선택하면 여기서 글자 편집 (더블클릭·F2로 제자리 편집)';
   if (document.activeElement === et) return;
-  et.value = target ? ('label' in target ? (target as Tag).label : (target as Box).text) : '';
+  et.value = target ? target.get() : '';
 }
 
 onMathReady(() => render());
@@ -407,7 +450,13 @@ svg.addEventListener('mousedown', (e) => {
       editBoxText(b);
     } else if (gType === 'box') {
       const b = boxById(gId);
-      if (b && b.shape !== 'image') editBoxText(b);
+      if (b && !NO_TEXT_SHAPES.has(b.shape ?? '')) editBoxText(b);
+    } else if (gType === 'arrow' || gType === 'alabel') {
+      const a = arrowById(gId);
+      if (a) {
+        setSelection({ type: 'arrow', id: a.id });
+        editArrowLabel(a);
+      }
     } else if (gType === 'tag') {
       const t = tagById(gId);
       if (t) editTagLabel(t);
@@ -426,9 +475,12 @@ svg.addEventListener('mousedown', (e) => {
     const b = boxById(gId)!;
     const ow = b.w,
       oh = b.h;
+    const min = b.shape === 'dot' ? 4 : b.shape === 'sum' || b.shape === 'mul' ? 16 : 0;
     drag(e, (dx, dy) => {
-      b.w = Math.max(40, snap(ow + dx));
-      b.h = Math.max(30, snap(oh + dy));
+      // small shapes are resized freely (a 10 px point would snap to 10 / 15 only)
+      const sz = (v: number) => (min ? Math.round(v) : snap(v));
+      b.w = Math.max(min || 40, sz(ow + dx));
+      b.h = Math.max(min || 30, sz(oh + dy));
     });
     return;
   }
@@ -444,6 +496,25 @@ svg.addEventListener('mousedown', (e) => {
       oy = p0.y - b.y;
     drag(e, (dx, dy) => {
       a[key] = { dx: snap(ox + dx), dy: snap(oy + dy) };
+    });
+    return;
+  }
+
+  if (gType === 'alabel') {
+    const a = arrowById(gId);
+    if (!a) return;
+    if (e.shiftKey) {
+      toggleSelection('arrow', a.id);
+      render();
+      return;
+    }
+    setSelection({ type: 'arrow', id: a.id });
+    render();
+    const ox = a.ldx ?? 0,
+      oy = a.ldy ?? 0;
+    drag(e, (dx, dy) => {
+      a.ldx = Math.round(ox + dx);
+      a.ldy = Math.round(oy + dy);
     });
     return;
   }
@@ -609,6 +680,32 @@ function editTagLabel(tg: Tag) {
   overlayEditor(inp, tg.label, (v) => (tg.label = v), true);
 }
 
+function editArrowLabel(a: Arrow) {
+  const s = boxById(a.from),
+    t = boxById(a.to);
+  if (!s || !t) return;
+  const pos = arrowLabelPos(a, arrowRoute(a, s, t).pts);
+  const w = 160;
+  const inp = document.createElement('input');
+  Object.assign(inp.style, {
+    left: (pos.anchor === 'start' ? pos.x : pos.anchor === 'end' ? pos.x - w : pos.x - w / 2) + 'px',
+    top: pos.y - 14 + 'px',
+    width: w + 'px',
+    height: '28px',
+    paddingTop: '0'
+  });
+  inp.placeholder = '신호 이름 ($…$ = 수식)';
+  overlayEditor(
+    inp,
+    a.label ?? '',
+    (v) => {
+      if (v) a.label = v;
+      else delete a.label;
+    },
+    true
+  );
+}
+
 // ---------- toolbar actions ----------
 const SHAPE_DEFAULTS: Record<string, { w: number; h: number }> = {
   rect: { w: 160, h: 60 },
@@ -617,8 +714,35 @@ const SHAPE_DEFAULTS: Record<string, { w: number; h: number }> = {
   cylinder: { w: 140, h: 90 },
   cloud: { w: 190, h: 120 },
   person: { w: 120, h: 130 },
-  text: { w: 180, h: 40 }
+  text: { w: 180, h: 40 },
+  circle: { w: 90, h: 90 },
+  sum: { w: 40, h: 40 },
+  mul: { w: 40, h: 40 },
+  triangle: { w: 120, h: 100 },
+  dot: { w: 10, h: 10 },
+  plot: { w: 380, h: 140 }
 };
+
+/** Starting text of a new box of each shape. */
+function initialText(shape: Shape | 'text'): string {
+  switch (shape) {
+    case 'text':
+      return '텍스트';
+    case 'cloud':
+      return '네트워크';
+    case 'plot':
+      return 'sin(t) + 0.3sin(7t) + 0.2noise(6t)';
+    case 'person':
+    case 'circle':
+    case 'sum':
+    case 'mul':
+    case 'triangle':
+    case 'dot':
+      return '';
+    default:
+      return '블록';
+  }
+}
 
 /** Where new elements go: the top-left of the visible area, cascading. */
 function viewOrigin() {
@@ -637,11 +761,15 @@ function addBox(shape: Shape | 'text' = 'rect') {
     y: snap(o.y + 80 + (n % 5) * 30),
     w: d.w,
     h: d.h,
-    text: isText ? '텍스트' : shape === 'person' ? '' : shape === 'cloud' ? '네트워크' : '블록',
+    text: initialText(shape),
     shape: isText ? 'rect' : shape,
     z: nextZ()
   };
   if (isText) b.noFrame = true;
+  if (shape === 'plot') {
+    b.xLabel = '$t$';
+    b.yLabel = '$x(t)$';
+  }
   state.boxes.push(b);
   setSelection({ type: 'box', id: b.id });
   render();
@@ -829,6 +957,80 @@ function toggleMath() {
   render();
 }
 
+const HEAD_NAMES: Record<string, string> = {
+  end: '화살촉: 끝',
+  both: '화살촉: 양쪽',
+  none: '화살촉: 없음 (연결선)',
+  start: '화살촉: 시작'
+};
+
+/** Arrow heads: end → both → none → start → end. */
+function cycleHead() {
+  const arrows = selectedArrows();
+  if (!arrows.length) return;
+  pushUndo();
+  const cur = arrows[0].head || 'end';
+  const next = ARROW_HEADS[(ARROW_HEADS.indexOf(cur) + 1) % ARROW_HEADS.length];
+  for (const a of arrows) {
+    if (next === 'end') delete a.head;
+    else a.head = next;
+  }
+  status(HEAD_NAMES[next]);
+  render();
+}
+
+/** In-page text prompt (window.prompt is not available in Electron); empty input is allowed. */
+function promptText(title: string, initial: string): Promise<string | null> {
+  const dlg = $<HTMLDialogElement>('prompt-dialog');
+  const input = $<HTMLInputElement>('prompt-input');
+  $('prompt-title').textContent = title;
+  input.value = initial;
+  return new Promise((resolve) => {
+    const onClose = () => {
+      dlg.removeEventListener('close', onClose);
+      resolve(dlg.returnValue === 'ok' ? input.value : null);
+    };
+    dlg.addEventListener('close', onClose);
+    dlg.returnValue = '';
+    dlg.showModal();
+    input.select();
+  });
+}
+
+/** Graph axis names: "horizontal | vertical | origin", `$…$` = LaTeX. */
+async function editAxisNames() {
+  const b = selectedBoxes().find((x) => x.shape === 'plot');
+  if (!b) return;
+  const cur = [b.xLabel ?? '', b.yLabel ?? '', b.oLabel ?? ''].join(' | ');
+  const v = await promptText('축 이름: 가로축 | 세로축 | 원점  (예: $t$ | $x(t)$ | O, $…$ = 수식)', cur);
+  if (v === null) return;
+  const [xl = '', yl = '', ol = ''] = v.split('|').map((x) => x.trim());
+  pushUndo();
+  for (const [k, val] of [
+    ['xLabel', xl],
+    ['yLabel', yl],
+    ['oLabel', ol]
+  ] as const) {
+    if (val) b[k] = val;
+    else delete b[k];
+  }
+  render();
+}
+
+/** Graph horizontal axis: middle (signal) ⇄ bottom (coordinate plane). */
+function toggleOrigin() {
+  const plots = selectedBoxes().filter((b) => b.shape === 'plot');
+  if (!plots.length) return;
+  pushUndo();
+  const toBottom = !plots.every((b) => b.origin === 'bottom');
+  for (const b of plots) {
+    if (toBottom) b.origin = 'bottom';
+    else delete b.origin;
+  }
+  status(toBottom ? '가로축: 아래 (좌표 평면)' : '가로축: 가운데 (신호 파형)');
+  render();
+}
+
 function resetEndpoints() {
   const arrows = selectedArrows().filter((a) => a.fromOff || a.toOff || a.bend);
   if (!arrows.length) return;
@@ -897,9 +1099,9 @@ function arrange(cmd: AlignMode | 'distribute-h' | 'distribute-v') {
 // ---------- font size ----------
 const FS_MIN = 8,
   FS_MAX = 120;
-function fontTargets(): (Box | Tag)[] {
+function fontTargets(): (Box | Tag | Arrow)[] {
   return selectedElements().filter(
-    (el): el is Box | Tag => (el as Box).shape !== 'image' && ('text' in el || 'label' in el)
+    (el): el is Box | Tag | Arrow => !NO_TEXT_SHAPES.has((el as Box).shape ?? '') && ('text' in el || 'label' in el)
   );
 }
 function changeFontSize(delta: number) {
@@ -1250,9 +1452,7 @@ window.addEventListener('keydown', (e) => {
     render();
   } else if (k === 'F2' && editTarget()) {
     e.preventDefault();
-    const t = editTarget()!;
-    if ('text' in t) editBoxText(t as Box);
-    else editTagLabel(t as Tag);
+    editInPlace(editTarget()!);
   }
 });
 
@@ -1403,8 +1603,7 @@ function wire() {
       pushUndo();
       pushed = true;
     }
-    if ('text' in target) target.text = et.value;
-    else (target as Tag).label = et.value;
+    target.set(et.value);
     render();
   });
   et.addEventListener('keydown', (ev) => {
@@ -1420,6 +1619,15 @@ function wire() {
   on('btn-cloud', () => addBox('cloud'));
   on('btn-person', () => addBox('person'));
   on('btn-text', () => addBox('text'));
+  on('btn-circle', () => addBox('circle'));
+  on('btn-sum', () => addBox('sum'));
+  on('btn-mul', () => addBox('mul'));
+  on('btn-triangle', () => addBox('triangle'));
+  on('btn-dot', () => addBox('dot'));
+  on('btn-plot', () => addBox('plot'));
+  on('btn-head', cycleHead);
+  on('btn-axes', editAxisNames);
+  on('btn-origin', toggleOrigin);
   on('btn-image', pickImageFile);
   on('btn-pick', () => {
     pickMode = !pickMode;
@@ -1485,7 +1693,13 @@ async function renderJob(text: string, kind: ExportKind, scale: number): Promise
   adoptImages(images);
   state = s;
   clearSelection();
-  if (state.boxes.some((b) => b.math)) await whenMathReady(10000);
+  const usesTex = (s: unknown) => typeof s === 'string' && /^\s*\$[\s\S]+\$\s*$/.test(s);
+  if (
+    state.boxes.some((b) => b.math || usesTex(b.xLabel) || usesTex(b.yLabel) || usesTex(b.oLabel)) ||
+    state.tags.some((t) => usesTex(t.label)) ||
+    state.arrows.some((a) => usesTex(a.label))
+  )
+    await whenMathReady(10000);
   render();
   await Promise.all(
     [...document.images].filter((i) => !i.complete).map((i) => new Promise((r) => i.addEventListener('load', r)))

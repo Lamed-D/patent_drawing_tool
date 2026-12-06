@@ -5,7 +5,7 @@ name: Release
 #   Windows: installer, portable exe, zip
 #   macOS:   dmg + zip for Intel (x64) and Apple Silicon (arm64), unsigned (ad-hoc)
 #   Linux:   AppImage + tar.gz (x64)
-# The release notes are the matching "## [x.y.z]" section of CHANGELOG.md.
+# The release notes are the matching "## [<version>]" section of CHANGELOG.md.
 on:
   push:
     tags: ['v*']

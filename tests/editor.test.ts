@@ -181,6 +181,86 @@ describe('arrange, nudge and clipboard', () => {
   });
 });
 
+describe('signal drawing tools (0.1.1)', () => {
+  it('adds the new shapes from the toolbar', () => {
+    for (const id of ['btn-circle', 'btn-sum', 'btn-mul', 'btn-triangle', 'btn-dot', 'btn-plot']) click(id);
+    expect(app.state.boxes.map((b) => b.shape)).toEqual(['circle', 'sum', 'mul', 'triangle', 'dot', 'plot']);
+    const plot = app.state.boxes[5];
+    expect(plot.text).toContain('sin(t)');
+    expect(plot.xLabel).toBe('$t$');
+    expect(svgEl().querySelectorAll('ellipse').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('edits a graph formula from the toolbar field and toggles the axis position', () => {
+    click('btn-plot');
+    const et = document.getElementById('edit-text') as HTMLTextAreaElement;
+    expect(et.disabled).toBe(false);
+    expect(et.placeholder).toContain('그래프 식');
+    et.value = 'cos(t)';
+    et.dispatchEvent(new Event('input'));
+    expect(app.state.boxes[0].text).toBe('cos(t)');
+    expect($('btn-origin').disabled).toBe(false);
+    click('btn-origin');
+    expect(app.state.boxes[0].origin).toBe('bottom');
+    click('btn-origin');
+    expect(app.state.boxes[0].origin).toBeUndefined();
+  });
+
+  it('sets axis names through the prompt', async () => {
+    click('btn-plot');
+    const dlg = document.getElementById('prompt-dialog') as HTMLDialogElement;
+    dlg.showModal = function () {
+      (document.getElementById('prompt-input') as HTMLInputElement).value = '$x$ | $y$ | O';
+      this.returnValue = 'ok';
+      this.dispatchEvent(new Event('close'));
+    };
+    click('btn-axes');
+    await new Promise((r) => setTimeout(r, 0));
+    delete (dlg as { showModal?: unknown }).showModal;
+    expect(app.state.boxes[0]).toMatchObject({ xLabel: '$x$', yLabel: '$y$', oLabel: 'O' });
+  });
+
+  it('has no text editing for junctions and points', () => {
+    click('btn-sum');
+    expect((document.getElementById('edit-text') as HTMLTextAreaElement).disabled).toBe(true);
+    expect($('btn-fs-up').disabled).toBe(true);
+  });
+
+  it('cycles arrow heads and edits arrow labels', () => {
+    app.loadText(fixture('arrow-sizes.pbd'));
+    app.select(['arrow', 7]);
+    const a = () => app.state.arrows.find((x) => x.id === 7)!;
+    click('btn-head');
+    expect(a().head).toBe('both');
+    click('btn-head');
+    expect(a().head).toBe('none');
+    click('btn-head');
+    expect(a().head).toBe('start');
+    click('btn-head');
+    expect(a().head).toBeUndefined();
+    const et = document.getElementById('edit-text') as HTMLTextAreaElement;
+    expect(et.disabled).toBe(false);
+    et.value = '$S_{d1}$';
+    et.dispatchEvent(new Event('input'));
+    expect(a().label).toBe('$S_{d1}$');
+    expect(svgEl().querySelector('g[data-type="alabel"]')).not.toBeNull();
+    // labelled arrows take the font size buttons
+    expect($('btn-fs-up').disabled).toBe(false);
+    click('btn-fs-up');
+    expect(a().fs).toBe(16);
+    et.value = '';
+    et.dispatchEvent(new Event('input'));
+    expect(a().label).toBeUndefined();
+  });
+
+  it('loads and round-trips the signal example', () => {
+    const text = example('signal_processing.pbd');
+    expect(app.loadText(text)).toBe(true);
+    expect(JSON.parse(app.serialize())).toEqual(JSON.parse(text));
+    expect(svgEl().querySelectorAll('g[data-type="alabel"]').length).toBeGreaterThan(0);
+  });
+});
+
 describe('saving format', () => {
   it('serializes back to the same drawing', () => {
     const text = example('system_architecture.pbd');

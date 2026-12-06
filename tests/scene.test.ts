@@ -2,11 +2,17 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { parsePbd, type Box, type PbdState } from '../src/shared/pbd';
 import {
+  arrowLabelPos,
   arrowWidth,
   contentExtent,
   exportCtx,
+  labelSVG,
+  labelTex,
+  labelWidth,
+  plotSVG,
   renderBox,
   renderScene,
+  renderTag,
   type RenderCtx
 } from '../src/renderer/render/scene';
 import { estimateWidth } from '../src/renderer/render/text';
@@ -60,6 +66,166 @@ describe('renderBox', () => {
     const sel: RenderCtx = { ...ctx, isSelected: () => true, selCount: 1 };
     expect(renderBox(box(), sel)).toContain('data-type="resize"');
     expect(renderBox(box(), { ...sel, selCount: 2 })).not.toContain('data-type="resize"');
+  });
+});
+
+describe('new shapes', () => {
+  it('draws circles with a shadow, junctions and points without', () => {
+    const c = renderBox(box({ shape: 'circle', text: 'A' }), ctx);
+    expect(c.match(/<ellipse/g)).toHaveLength(2);
+    expect(c).toContain('fill="black"');
+    for (const shape of ['sum', 'mul'] as const) {
+      const s = renderBox(box({ shape, w: 40, h: 40, text: 'x' }), ctx);
+      expect(s.match(/<ellipse/g)).toHaveLength(1);
+      expect(s).not.toContain('fill="black"');
+      expect(s).not.toContain('<text'); // the symbol is drawn, not the text
+    }
+    const dot = renderBox(box({ shape: 'dot', w: 10, h: 10 }), ctx);
+    expect(dot).toMatch(/<ellipse[^>]*fill="black"/);
+  });
+
+  it('draws ⊕ as a cross and ⊗ as a saltire', () => {
+    const plus = renderBox(box({ shape: 'sum', x: 0, y: 0, w: 40, h: 40 }), ctx);
+    expect(plus).toContain('M 10 20 L 30 20 M 20 10 L 20 30');
+    const times = renderBox(box({ shape: 'mul', x: 0, y: 0, w: 40, h: 40 }), ctx);
+    expect(times).toMatch(/M 12\.4\d* 12\.4\d* L 27\.6\d* 27\.6\d*/);
+  });
+
+  it('draws a triangle without a shadow', () => {
+    const t = renderBox(box({ shape: 'triangle', x: 0, y: 0, w: 100, h: 80, text: 'A' }), ctx);
+    expect(t).toContain('points="50,0 100,80 0,80"');
+    expect(t).not.toContain('fill="black"');
+  });
+});
+
+describe('plot', () => {
+  const plot = (extra: Partial<Box> = {}) =>
+    box({ shape: 'plot', x: 0, y: 0, w: 300, h: 100, text: 'sin(t)', ...extra });
+
+  it('draws two axes with heads and a curve within the box', () => {
+    const doc = parse(plotSVG(plot(), 'black', ctx));
+    expect(doc.querySelectorAll('polygon')).toHaveLength(2);
+    const paths = [...doc.querySelectorAll('path')];
+    expect(paths).toHaveLength(2);
+    const nums = paths[1]
+      .getAttribute('d')!
+      .match(/-?\d+(\.\d+)?/g)!
+      .map(Number);
+    const ys = nums.filter((_, i) => i % 2 === 1);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(100);
+    // symmetric around the middle axis
+    expect(Math.min(...ys) + Math.max(...ys)).toBeCloseTo(100, 0);
+  });
+
+  it('axes only for an empty formula, labels on the axes', () => {
+    const doc = parse(
+      plotSVG(plot({ text: '', xLabel: 'x', yLabel: 'y', oLabel: 'O', origin: 'bottom' }), 'black', ctx)
+    );
+    expect(doc.querySelectorAll('path')).toHaveLength(1);
+    expect([...doc.querySelectorAll('text')].map((t) => t.textContent)).toEqual(['y', 'x', 'O']);
+  });
+
+  it('shows formula errors instead of a curve', () => {
+    const s = plotSVG(plot({ text: 'sin(' }), 'black', ctx);
+    expect(s).toContain('식 오류');
+  });
+
+  it('breaks the line where the formula is not finite', () => {
+    const d = parse(plotSVG(plot({ text: 'log(t - 5)' }), 'black', ctx))
+      .querySelectorAll('path')[1]
+      .getAttribute('d')!;
+    expect(d.startsWith('M')).toBe(true);
+    expect(d.match(/M/g)!.length).toBe(1); // NaN before t = 5, then one stroke
+  });
+
+  it('renders through renderBox with a hit area and no shadow', () => {
+    const s = renderBox(plot(), ctx);
+    expect(s).toContain('fill="transparent"');
+    expect(s).not.toMatch(/<rect[^>]*fill="black"/);
+  });
+});
+
+describe('labels', () => {
+  const mctx: RenderCtx = {
+    ...ctx,
+    math: (tex) => (tex === 'S_{d1}' ? { inner: '<path d="M0 0"/>', vb: [0, -500, 2000, 1000] } : null)
+  };
+
+  it('recognises $…$ as LaTeX', () => {
+    expect(labelTex('$S_{d1}$')).toBe('S_{d1}');
+    expect(labelTex(' $a$ ')).toBe('a');
+    expect(labelTex('100')).toBeNull();
+    expect(labelTex('$5 and 6')).toBeNull();
+  });
+
+  it('typesets math labels and measures them', () => {
+    expect(labelWidth('$S_{d1}$', 20, mctx)).toBe(40);
+    const s = labelSVG('$S_{d1}$', 100, 50, 20, 'black', 'middle', mctx);
+    expect(s).toContain('translate(80 50) scale(0.02)');
+  });
+
+  it('falls back to the TeX source without dollars', () => {
+    const s = labelSVG('$x_1$', 0, 0, 15, 'black', 'start', ctx);
+    expect(s).toContain('>x_1<');
+  });
+
+  it('tags accept math labels', () => {
+    const boxes = new Map([[1, box()]]);
+    const s = renderTag({ id: 2, boxId: 1, label: '$S_{d1}$', dx: 300, dy: 0 }, boxes, mctx);
+    expect(s).toContain('scale(');
+    expect(s).toContain('<path d="M ');
+  });
+});
+
+describe('arrow heads and labels', () => {
+  const two: PbdState = {
+    boxes: [box({ x: 0, y: 0, w: 100, h: 50 }), box({ id: 2, x: 300, y: 0, w: 100, h: 50 })],
+    arrows: [],
+    tags: [],
+    nextId: 4
+  };
+  const one = (extra: object) =>
+    renderScene({ ...structuredClone(two), arrows: [{ id: 3, from: 1, to: 2, ...extra }] }, ctx);
+
+  it('puts heads at the end, both ends, the start or nowhere', () => {
+    expect(one({})).toContain('marker-end="url(#ah)"');
+    expect(one({})).not.toContain('marker-start');
+    expect(one({ head: 'both' })).toMatch(/marker-end="url\(#ah\)" marker-start="url\(#ah\)"/);
+    expect(one({ head: 'start' })).not.toContain('marker-end');
+    const none = one({ head: 'none' });
+    expect(none).not.toContain('marker-end=');
+    expect(none).not.toContain('marker-start=');
+    expect(one({})).toContain('orient="auto-start-reverse"');
+  });
+
+  it('writes the label above a horizontal arrow, right of a vertical one, moved by ldx / ldy', () => {
+    const a = { id: 3, from: 1, to: 2 };
+    const h = arrowLabelPos(a, [
+      { x: 100, y: 25 },
+      { x: 300, y: 25 }
+    ]);
+    expect(h.anchor).toBe('middle');
+    expect(h.x).toBe(200);
+    expect(h.y).toBeLessThan(25);
+    const v = arrowLabelPos({ ...a, ldx: 5, ldy: 7 }, [
+      { x: 50, y: 0 },
+      { x: 50, y: 200 }
+    ]);
+    expect(v.anchor).toBe('start');
+    expect(v.x).toBe(50 + 2 + 6 + 5);
+    expect(v.y).toBe(107);
+    const doc = parse(one({ label: '데이터' }));
+    expect(doc.querySelector('g[data-type="alabel"] text')!.textContent).toBe('데이터');
+    expect(one({ label: '   ' })).not.toContain('alabel');
+  });
+
+  it('splits multi-line labels', () => {
+    const doc = parse(one({ label: '"BDEA"\n("AADA")' }));
+    expect([...doc.querySelectorAll('g[data-type="alabel"] text')].map((t) => t.textContent)).toEqual([
+      '"BDEA"',
+      '("AADA")'
+    ]);
   });
 });
 

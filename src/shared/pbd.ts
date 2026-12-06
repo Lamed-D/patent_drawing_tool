@@ -5,8 +5,45 @@
  * unchanged, and files saved here open in the original app. Unknown fields are preserved.
  */
 
-export type Shape = 'rect' | 'round' | 'diamond' | 'cylinder' | 'cloud' | 'person' | 'image';
-export const SHAPES: readonly Shape[] = ['rect', 'round', 'diamond', 'cylinder', 'cloud', 'person', 'image'];
+export type Shape =
+  | 'rect'
+  | 'round'
+  | 'diamond'
+  | 'cylinder'
+  | 'cloud'
+  | 'person'
+  | 'image'
+  | 'circle'
+  | 'sum'
+  | 'mul'
+  | 'triangle'
+  | 'dot'
+  | 'plot';
+export const SHAPES: readonly Shape[] = [
+  'rect',
+  'round',
+  'diamond',
+  'cylinder',
+  'cloud',
+  'person',
+  'image',
+  'circle',
+  'sum',
+  'mul',
+  'triangle',
+  'dot',
+  'plot'
+];
+
+/** Shapes added by this app (the original app draws them as plain rectangles). */
+export const ROUND_SHAPES: readonly Shape[] = ['circle', 'sum', 'mul', 'dot'];
+
+/** Where a plot box puts its horizontal axis. */
+export type PlotOrigin = 'mid' | 'bottom';
+
+/** Which ends of an arrow get a head. */
+export type ArrowHead = 'end' | 'start' | 'both' | 'none';
+export const ARROW_HEADS: readonly ArrowHead[] = ['end', 'both', 'none', 'start'];
 
 export type Hatch = true | 'dot';
 
@@ -29,6 +66,14 @@ export interface Box {
   math?: boolean;
   imgId?: string;
   origImgId?: string;
+  /** plot: horizontal / vertical axis names and the origin name (`$…$` = LaTeX) */
+  xLabel?: string;
+  yLabel?: string;
+  oLabel?: string;
+  /** plot: horizontal axis in the middle (signals, default) or at the bottom (coordinates) */
+  origin?: PlotOrigin;
+  /** plot: `t` runs from 0 to tMax across the width (default 10) */
+  tMax?: number;
   [extra: string]: unknown;
 }
 
@@ -59,6 +104,15 @@ export interface Arrow {
   fromOff?: Offset;
   toOff?: Offset;
   bend?: Bend;
+  /** arrow heads (default 'end'); 'none' is a plain connecting line */
+  head?: ArrowHead;
+  /** text written beside the arrow (signal name); `$…$` = LaTeX */
+  label?: string;
+  /** label offset from its automatic place */
+  ldx?: number;
+  ldy?: number;
+  /** label font size */
+  fs?: number;
   [extra: string]: unknown;
 }
 
@@ -171,6 +225,12 @@ export function parsePbd(text: string): ParseResult {
       continue;
     }
     const arrow = { ...a } as Arrow;
+    if (arrow.head !== undefined && !ARROW_HEADS.includes(arrow.head)) {
+      warnings.push(`화살표 ${String(a.id)}의 head 값 "${String(arrow.head)}"을(를) 알 수 없어 기본값으로 바꿨습니다.`);
+      delete arrow.head;
+    }
+    if (arrow.label !== undefined && typeof arrow.label !== 'string') arrow.label = String(arrow.label);
+    for (const k of ['ldx', 'ldy'] as const) if (arrow[k] !== undefined && !finite(arrow[k])) delete arrow[k];
     if (arrow.via !== undefined) {
       const ok = Array.isArray(arrow.via) && arrow.via.every((p) => isObj(p) && finite(p.x) && finite(p.y));
       if (!ok) {

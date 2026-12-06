@@ -79,6 +79,39 @@ describe('parsePbd', () => {
   });
 });
 
+describe('new fields (0.1.1)', () => {
+  it('keeps the new shapes and arrow fields, drops bad head / offsets', () => {
+    const { state, warnings } = parsePbd(
+      JSON.stringify({
+        boxes: [
+          { id: 1, x: 0, y: 0, w: 40, h: 40, text: '', shape: 'sum' },
+          { id: 2, x: 0, y: 0, w: 300, h: 100, text: 'sin(t)', shape: 'plot', xLabel: '$t$', origin: 'bottom' }
+        ],
+        arrows: [
+          { id: 3, from: 1, to: 2, head: 'both', label: '$S_{d1}$', ldx: 4, ldy: -2 },
+          { id: 4, from: 1, to: 2, head: 'sideways', label: 7, ldx: 'x' }
+        ],
+        nextId: 5
+      })
+    );
+    expect(state.boxes.map((b) => b.shape)).toEqual(['sum', 'plot']);
+    expect(state.boxes[1].origin).toBe('bottom');
+    expect(state.arrows[0]).toMatchObject({ head: 'both', label: '$S_{d1}$', ldx: 4, ldy: -2 });
+    expect(state.arrows[1].head).toBeUndefined();
+    expect(state.arrows[1].label).toBe('7');
+    expect(state.arrows[1].ldx).toBeUndefined();
+    expect(warnings.some((w) => w.includes('head'))).toBe(true);
+  });
+
+  it('reads the signal example', () => {
+    const text = readFileSync(join(__dirname, '..', 'examples', 'signal_processing.pbd'), 'utf8');
+    const { state, warnings } = parsePbd(text);
+    expect(warnings).toEqual([]);
+    expect(state.boxes.some((b) => b.shape === 'plot')).toBe(true);
+    expect(state.boxes.some((b) => b.shape === 'mul')).toBe(true);
+  });
+});
+
 describe('serializePbd', () => {
   it('attaches only the images the drawing uses', () => {
     const state = {

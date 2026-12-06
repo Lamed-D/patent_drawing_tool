@@ -28,9 +28,9 @@ npm run verify         # 위 전부 (CI와 같음)
 | 명령 | 결과 (`dist/`) |
 | --- | --- |
 | `npm run dist` | Windows 설치본 + 포터블 + zip |
-| `npm run dist:installer` | `PatentDrawingTool-Setup-0.1.0.exe` |
-| `npm run dist:portable` | `PatentDrawingTool-Portable-0.1.0.exe` |
-| `npm run dist:zip` | `PatentDrawingTool-0.1.0-win-x64.zip` |
+| `npm run dist:installer` | `PatentDrawingTool-Setup-<버전>.exe` |
+| `npm run dist:portable` | `PatentDrawingTool-Portable-<버전>.exe` |
+| `npm run dist:zip` | `PatentDrawingTool-<버전>-win-x64.zip` |
 | `npm run dist:dir` | 압축하지 않은 폴더 (빠른 확인용) |
 | `npm run dist:mac` | dmg + zip (x64, arm64) — macOS에서 |
 | `npm run dist:linux` | AppImage + tar.gz — Linux에서 |
@@ -49,8 +49,8 @@ npm run verify         # 위 전부 (CI와 같음)
 
 ## 릴리스
 
-1. `package.json`의 `version`과 `CHANGELOG.md`의 `## [x.y.z]` 절을 맞춥니다.
-2. `git tag -a v0.1.0 -m v0.1.0 && git push origin v0.1.0`
+1. `package.json`의 `version`과 `CHANGELOG.md`의 `## [<버전>]` 절을 맞춥니다(예: `0.1.1`).
+2. `git tag -a v<버전> -m v<버전> && git push origin v<버전>` (예: `git tag -a v0.1.1 -m v0.1.1 && git push origin v0.1.1`)
 3. GitHub Actions `release.yml`이 검사 → Release 생성(노트는 CHANGELOG 절) → Windows·macOS·Linux 빌드를 올립니다.
 
 ## 구조
@@ -60,7 +60,7 @@ src/main/       메인 프로세스: 창·메뉴·IPC·폴더 감시·최근 목
 src/preload/    contextBridge로 window.api 노출
 src/shared/     .pbd 형식(pbd.ts), IPC 계약(ipc.ts), 폴더 트리 정렬·필터(folder.ts)
 src/renderer/   편집기
-  core/         기하·화살표 라우팅, 스마트 가이드, 실행 취소, 정렬
+  core/         기하·화살표 라우팅, 스마트 가이드, 실행 취소, 정렬, 그래프 식 계산(expr.ts)
   render/       SVG 장면 렌더, 글자 측정, MathJax
   editor.ts     상호작용·툴바·단축키·내보내기, window._app 자동화 훅
   sidebar.ts    폴더 사이드바

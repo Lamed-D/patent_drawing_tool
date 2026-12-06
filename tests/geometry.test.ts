@@ -37,6 +37,15 @@ describe('borderPoint / nearestBorderPoint', () => {
     expect(p.x).toBeCloseTo(75);
     expect(p.y).toBeCloseTo(75);
   });
+  it('follows the ellipse of circles, junctions and points', () => {
+    for (const shape of ['circle', 'sum', 'mul', 'dot'] as const) {
+      const c = box(1, 0, 0, 100, 100, { shape });
+      const p = borderPoint(c, { x: 200, y: 200 });
+      expect(p.x).toBeCloseTo(50 + 50 / Math.SQRT2);
+      expect(p.y).toBeCloseTo(50 + 50 / Math.SQRT2);
+      expect(nearestBorderPoint(c, { x: 50, y: -80 })).toEqual({ x: 50, y: 0 });
+    }
+  });
   it('clamps outside points and snaps inside points to the nearest side', () => {
     expect(nearestBorderPoint(b, { x: 150, y: -20 })).toEqual({ x: 100, y: 0 });
     expect(nearestBorderPoint(b, { x: 95, y: 25 })).toEqual({ x: 100, y: 25 });
