@@ -1,0 +1,12 @@
+{
+  "boxes": [
+    { "id": 1, "x": 60, "y": 60, "w": 360, "h": 90, "text": "E = mc^2", "math": true, "fs": 32, "z": 1 },
+    { "id": 2, "x": 60, "y": 220, "w": 160, "h": 60, "text": "빗금", "hatch": true, "z": 2 },
+    { "id": 3, "x": 260, "y": 220, "w": 160, "h": 60, "text": "점무늬", "hatch": "dot", "z": 3 },
+    { "id": 4, "x": 480, "y": 60, "w": 190, "h": 120, "text": "네트워크", "shape": "cloud", "z": 4 },
+    { "id": 5, "x": 520, "y": 220, "w": 120, "h": 130, "text": "", "shape": "person", "z": 5 }
+  ],
+  "arrows": [{ "id": 6, "from": 2, "to": 3, "style": "straight", "dash": true, "z": 6 }],
+  "tags": [{ "id": 7, "boxId": 5, "label": "U", "dx": 160, "dy": 20, "z": 7 }],
+  "nextId": 8
+}

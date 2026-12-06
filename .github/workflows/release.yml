@@ -1,0 +1,115 @@
+name: Release
+
+# Pushing a version tag (e.g. `git tag -a v0.1.0 -m v0.1.0 && git push origin v0.1.0`) builds the app
+# for every platform and publishes it as a GitHub Release:
+#   Windows: installer, portable exe, zip
+#   macOS:   dmg + zip for Intel (x64) and Apple Silicon (arm64), unsigned (ad-hoc)
+#   Linux:   AppImage + tar.gz (x64)
+# The release notes are the matching "## [x.y.z]" section of CHANGELOG.md.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Verify
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Check tag matches package.json
+        run: |
+          pkg="v$(node -p "require('./package.json').version")"
+          if [ "$pkg" != "$TAG" ]; then echo "Tag $TAG does not match package.json version $pkg"; exit 1; fi
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          ver="${TAG#v}"
+          awk -v v="$ver" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then echo "Release $TAG" > release-notes.md; fi
+          cat release-notes.md
+
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file release-notes.md --verify-tag
+          fi
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            builder: --win nsis portable zip --x64
+            files: dist/*-Setup-*.exe dist/*-Portable-*.exe dist/*-win-x64.zip
+          - os: macos-latest
+            builder: --mac dmg zip --x64 --arm64
+            files: dist/*-mac-*.dmg dist/*-mac-*.zip
+          - os: ubuntu-latest
+            builder: --linux AppImage tar.gz --x64
+            files: dist/*-linux-*.AppImage dist/*-linux-*.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        shell: bash
+        env:
+          # unsigned builds (no Windows certificate / Apple Developer ID configured)
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-vite build
+          npx electron-builder ${{ matrix.builder }} --publish never
+
+      - name: Upload to the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release upload "$TAG" ${{ matrix.files }} --clobber

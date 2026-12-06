@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Only the app's own scripts run. Drawings are data: images come in as data:/blob: URLs. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>특허 도면 도구</title>
+  </head>
+  <body>
+    <div id="toolbar">
+      <div class="row">
+        <div class="group">
+          <button id="btn-sidebar" title="사이드바 (Ctrl+Shift+L)">사이드바</button>
+          <button id="btn-open-folder" title="폴더 열기 (Ctrl+Shift+O)">폴더</button>
+        </div>
+        <div class="group" title="도형 넣기">
+          <button id="btn-box" title="사각형 블록 (빈 곳 더블클릭으로도 생성)">박스</button>
+          <button id="btn-round" title="둥근 사각형">둥근 박스</button>
+          <button id="btn-diamond" title="판단·분기">마름모</button>
+          <button id="btn-cyl" title="DB·저장소">원기둥</button>
+          <button id="btn-cloud" title="네트워크(망)">구름</button>
+          <button id="btn-person" title="이용자 아이콘">사용자</button>
+          <button id="btn-text" title="테두리 없는 글자 (주석·라벨)">텍스트</button>
+          <button id="btn-image" title="이미지 파일 넣기 (끌어다 놓기·Ctrl+V 붙여넣기도 됨)">이미지</button>
+        </div>
+        <div class="group">
+          <button id="btn-arrow" title="시작 도형 → 끝 도형 클릭. Shift+클릭으로 이어서 연결">화살표 연결</button>
+          <button id="btn-tag" title="선택한 도형에 도면부호(100, 110 …) 태그">부호 태그</button>
+        </div>
+        <div class="group">
+          <select id="sel-align" title="선택한 박스 정렬·등간격 분배">
+            <option value="">정렬 ▾</option>
+            <option value="align-left">왼쪽 맞춤</option>
+            <option value="align-center">가운데 맞춤 (세로축)</option>
+            <option value="align-right">오른쪽 맞춤</option>
+            <option value="align-top">위쪽 맞춤</option>
+            <option value="align-middle">중간 맞춤 (가로축)</option>
+            <option value="align-bottom">아래쪽 맞춤</option>
+            <option value="distribute-h">가로 등간격 분배</option>
+            <option value="distribute-v">세로 등간격 분배</option>
+          </select>
+          <button id="btn-front" title="맨 앞으로 (Ctrl+])">앞으로</button>
+          <button id="btn-back" title="맨 뒤로 (Ctrl+[)">뒤로</button>
+          <button id="btn-del" title="삭제 (Delete)">삭제</button>
+        </div>
+        <div class="group">
+          <button id="btn-undo" title="실행 취소 (Ctrl+Z)">↶</button>
+          <button id="btn-redo" title="다시 실행 (Ctrl+Shift+Z / Ctrl+Y)">↷</button>
+        </div>
+        <div class="group right">
+          <button id="btn-new" title="새 창 (Ctrl+N)">새 창</button>
+          <button id="btn-open" title="열기 (Ctrl+O)">열기</button>
+          <button id="btn-save" title="저장 (Ctrl+S)">저장</button>
+          <button id="btn-png" title="PNG 내보내기, 출원용 3배 (Ctrl+E)">PNG 내보내기</button>
+          <button id="btn-help" title="단축키 (F1)">?</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="group" title="화살표">
+          <button id="btn-style" title="직선 ⇄ 직각 꺾임">직선 ⇄ 직각</button>
+          <button id="btn-as-down" title="선과 화살촉을 함께 작게">화살표⁻</button>
+          <span id="as-label" class="num">-</span>
+          <button id="btn-as-up" title="선과 화살촉을 함께 크게">화살표⁺</button>
+          <button id="btn-as-reset" title="화살표 기본 크기(4pt)로">기본</button>
+          <button id="btn-ep-reset" title="손으로 옮긴 끝점·꺾임을 자동 계산으로">경로 자동</button>
+        </div>
+        <div class="group" title="도형 서식">
+          <button id="btn-dash" title="실선 ⇄ 점선 (박스·화살표)">실선 ⇄ 점선</button>
+          <button id="btn-frame" title="테두리·음영을 없애 글자만 남긴다">테두리 ⇄ 없음</button>
+          <button id="btn-hatch" title="흰칠 → 빗금 → 점무늬 순환. 표 머리행·합계행 강조용">채움 바꾸기</button>
+          <button id="btn-math" title="박스 글자를 LaTeX 수식으로 조판">수식 ⇄ 글자</button>
+        </div>
+        <div class="group" title="글자 크기">
+          <button id="btn-fs-down" title="글자 작게">가⁻</button>
+          <span id="fs-label" class="num">-</span>
+          <button id="btn-fs-up" title="글자 크게">가⁺</button>
+          <button id="btn-fs-reset" title="기본 크기(15)로">기본</button>
+        </div>
+        <div class="group" title="이미지">
+          <button id="btn-pick" title="누른 뒤 이미지에서 없앨 색을 클릭. 같은 색이 전부 투명해진다">투명색</button>
+          <input id="tol" type="number" min="0" max="255" step="5" value="30" title="색 허용오차 (JPEG·안티에일리어싱은 값을 올린다)" />
+          <button id="btn-img-reset" title="투명 처리 전 원본 이미지로">이미지 원본</button>
+        </div>
+        <textarea id="edit-text" rows="2" placeholder="박스·부호를 선택하면 여기서 글자 편집 (더블클릭·F2로 제자리 편집)" disabled></textarea>
+      </div>
+    </div>
+    <div id="workspace">
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-pane">
+          <div class="file-view-mode-switch" role="tablist" aria-label="파일 보기 방식">
+            <button id="btn-view-list" class="file-view-mode-btn is-active" type="button">도면 목록</button>
+            <button id="btn-view-tree" class="file-view-mode-btn" type="button">폴더 트리</button>
+          </div>
+          <input id="sidebar-filter" class="sidebar-filter" type="search" placeholder="도면 이름으로 찾기…" />
+          <div id="sidebar-folder-label" class="sidebar-folder-label"></div>
+          <div id="file-host" class="file-host"></div>
+        </div>
+        <!-- sidebar footer: ＋ / folder name / ⋮ -->
+        <div class="sidebar-footer">
+          <button id="btn-tree-new-file" class="sb-icon-btn" type="button" title="새 도면" data-icon="plus">＋</button>
+          <button id="sidebar-footer-folder" class="sb-folder-name" type="button" title="위치" aria-haspopup="true">폴더 열기…</button>
+          <button id="btn-sb-more" class="sb-icon-btn" type="button" title="더 보기" aria-haspopup="true" data-icon="more">⋮</button>
+
+          <div id="sidebar-more-menu" class="sb-popover" role="menu" hidden>
+            <div class="sb-pop-head">
+              <span class="sb-pop-title">동작</span>
+              <button id="btn-sb-more-close" class="sb-pop-close" type="button" title="닫기" data-icon="close">✕</button>
+            </div>
+            <button class="sb-pop-item" type="button" data-sb-action="newFile">새 도면</button>
+            <button class="sb-pop-item" type="button" data-sb-action="filter" data-needs-folder="1">도면 찾기</button>
+            <button class="sb-pop-item" type="button" data-sb-action="reveal">탐색기로 열기</button>
+            <button class="sb-pop-item" type="button" data-sb-action="openFolder">폴더 열기…</button>
+            <button class="sb-pop-item" type="button" data-sb-action="refresh" data-needs-folder="1">폴더 새로고침</button>
+            <button class="sb-pop-item" type="button" data-sb-action="closeFolder" data-needs-folder="1">폴더 닫기</button>
+            <div class="sb-pop-sep"></div>
+            <div class="sb-pop-row">
+              <span class="sb-pop-title">정렬</span>
+              <span class="sb-sort-btns">
+                <button id="btn-sort-group" class="sb-sort-btn" type="button">▤</button>
+                <button class="sb-sort-btn" type="button" data-sort="natural"></button>
+                <button class="sb-sort-btn" type="button" data-sort="name"></button>
+                <button class="sb-sort-btn" type="button" data-sort="modified"></button>
+              </span>
+            </div>
+            <div class="sb-pop-sep"></div>
+            <div class="sb-pop-title sb-pop-section">최근 위치</div>
+            <div id="sidebar-recent-folders" class="sb-recent-list"></div>
+          </div>
+
+          <!-- folder-name popover: recent locations + location actions -->
+          <div id="sidebar-location-menu" class="sb-popover" role="menu" hidden>
+            <div class="sb-pop-title sb-pop-section">최근 위치</div>
+            <div id="sidebar-location-recent" class="sb-recent-list"></div>
+            <div class="sb-pop-sep"></div>
+            <div class="sb-pop-title sb-pop-section">위치</div>
+            <button class="sb-pop-item" type="button" data-sb-action="openFolder">폴더 열기…</button>
+            <button class="sb-pop-item" type="button" data-sb-action="reveal" data-needs-folder="1">탐색기로 열기</button>
+            <button class="sb-pop-item" type="button" data-sb-action="refresh" data-needs-folder="1">폴더 새로고침</button>
+          </div>
+        </div>
+      </aside>
+      <div id="sidebar-resizer" class="sidebar-resizer" title="끌어서 사이드바 너비 조절"></div>
+      <div id="scroll">
+        <div id="wrap">
+          <svg id="canvas" width="2400" height="1600"></svg>
+        </div>
+      </div>
+    </div>
+    <div id="statusbar">
+      <button id="btn-status-sidebar" class="status-icon-btn" type="button" title="사이드바">‹</button>
+      <span id="sel-label"></span>
+      <span id="msg"></span>
+      <span class="spacer"></span>
+      <button id="btn-grid" title="격자 표시 (화면 전용, 내보내기에는 안 나온다)">격자</button>
+      <button id="btn-guides" title="이동 중 정렬·등간격 안내선. Alt를 누른 채 끌면 잠시 해제">스마트 가이드</button>
+      <span class="sep"></span>
+      <button id="btn-zoom-out" title="축소 (Ctrl+-)">−</button>
+      <button id="zoom-label" title="100%로 (Ctrl+0)">100%</button>
+      <button id="btn-zoom-in" title="확대 (Ctrl+=)">+</button>
+      <button id="btn-zoom-fit" title="도면 전체 보기 (Ctrl+9)">맞춤</button>
+    </div>
+    <dialog id="shortcuts">
+      <h2>단축키·사용법</h2>
+      <table>
+        <tr><th>도형 생성</th><td>툴바 버튼, 빈 곳 더블클릭(사각형)</td></tr>
+        <tr><th>글자 편집</th><td>도형 더블클릭 / F2 / 툴바 편집칸 (제자리 편집은 Ctrl+Enter로 확정)</td></tr>
+        <tr><th>화살표</th><td><kbd>화살표 연결</kbd> → 시작 도형 → 끝 도형. Shift+클릭이면 이어서 계속 연결</td></tr>
+        <tr><th>꺾임·끝점 조절</th><td>화살표 선택 → 파란 끝점 / 주황 손잡이를 끌기. <kbd>경로 자동</kbd>으로 되돌림</td></tr>
+        <tr><th>선택</th><td>클릭, Shift+클릭(추가/해제), 빈 곳에서 끌어 범위 선택, Ctrl+A 전체</td></tr>
+        <tr><th>이동</th><td>끌기(붉은 파선=정렬, 양끝 화살표=등간격, Alt=해제), 방향키 1px, Shift+방향키 10px</td></tr>
+        <tr><th>정렬·분배</th><td>박스 여러 개 선택 → 툴바 <kbd>정렬 ▾</kbd> 또는 정렬 메뉴</td></tr>
+        <tr><th>복사·붙여넣기</th><td>Ctrl+C / Ctrl+X / Ctrl+V (선택한 박스들 사이의 화살표·부호도 함께). Ctrl+Shift+V = 화면 캡처 붙여넣기</td></tr>
+        <tr><th>실행 취소</th><td>Ctrl+Z, 다시 실행 Ctrl+Shift+Z 또는 Ctrl+Y</td></tr>
+        <tr><th>확대·축소</th><td>Ctrl+휠, Ctrl+= / Ctrl+-, Ctrl+0 = 100%, Ctrl+9 = 전체 보기</td></tr>
+        <tr><th>파일</th><td>Ctrl+N 새 창, Ctrl+O 열기, Ctrl+S 저장, Ctrl+Shift+S 다른 이름으로, Ctrl+E PNG(3×) 내보내기</td></tr>
+        <tr><th>폴더</th><td>Ctrl+Shift+O 폴더 열기, Ctrl+Shift+L 사이드바. 사이드바 하단 폴더 이름 = 최근 위치, ⋮ = 동작·정렬</td></tr>
+        <tr><th>투명색</th><td><kbd>투명색</kbd> → 이미지에서 없앨 색 클릭(여러 번 가능), Escape로 해제</td></tr>
+        <tr><th>삭제 / 해제</th><td>Delete·Backspace / Escape</td></tr>
+      </table>
+      <p class="note">macOS에서는 Ctrl 대신 ⌘를 씁니다.</p>
+      <form method="dialog"><button>닫기</button></form>
+    </dialog>
+    <dialog id="prompt-dialog" class="prompt-dialog">
+      <form method="dialog">
+        <div id="prompt-title" class="prompt-title"></div>
+        <input id="prompt-input" type="text" autocomplete="off" />
+        <div class="prompt-buttons">
+          <button value="cancel" formnovalidate>취소</button>
+          <button value="ok" class="primary">확인</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

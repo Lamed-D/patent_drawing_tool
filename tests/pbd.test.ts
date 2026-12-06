@@ -1,0 +1,103 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { emptyState, isEmptyState, parsePbd, PbdError, serializePbd } from '../src/shared/pbd';
+
+const example = (name: string) => readFileSync(join(__dirname, '..', 'examples', name), 'utf8');
+
+describe('parsePbd', () => {
+  it('reads the skill examples unchanged', () => {
+    for (const name of ['simple_blockdiagram.pbd', 'system_architecture.pbd']) {
+      const text = example(name);
+      const { state, warnings, images } = parsePbd(text);
+      expect(warnings).toEqual([]);
+      expect(images).toEqual({});
+      expect(state).toEqual(JSON.parse(text));
+    }
+  });
+
+  it('round-trips through serializePbd', () => {
+    const text = example('system_architecture.pbd');
+    const { state } = parsePbd(text);
+    expect(JSON.parse(serializePbd(state, new Map()))).toEqual(JSON.parse(text));
+  });
+
+  it('rejects text that is not a drawing', () => {
+    expect(() => parsePbd('not json')).toThrow(PbdError);
+    expect(() => parsePbd('{"arrows": []}')).toThrow(/boxes/);
+    expect(() => parsePbd('[1,2]')).toThrow(PbdError);
+  });
+
+  it('fills defaults and keeps unknown fields', () => {
+    const { state, warnings } = parsePbd(
+      JSON.stringify({ boxes: [{ id: 1, text: 'A', custom: { a: 1 } }], title: 'keep me' })
+    );
+    expect(state.boxes[0]).toMatchObject({ x: 0, y: 0, w: 160, h: 60, text: 'A', custom: { a: 1 } });
+    expect(state.title).toBe('keep me');
+    expect(state.arrows).toEqual([]);
+    expect(state.tags).toEqual([]);
+    expect(state.nextId).toBe(2);
+    expect(warnings).toEqual([]);
+  });
+
+  it('repairs duplicate ids and a colliding nextId', () => {
+    const { state, warnings } = parsePbd(
+      JSON.stringify({
+        boxes: [
+          { id: 1, x: 0, y: 0, w: 10, h: 10, text: '' },
+          { id: 1, x: 0, y: 0, w: 10, h: 10, text: '' }
+        ],
+        arrows: [{ id: 3, from: 1, to: 1 }],
+        tags: [],
+        nextId: 2
+      })
+    );
+    const ids = [...state.boxes, ...state.arrows].map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(state.nextId).toBeGreaterThan(Math.max(...ids));
+    expect(warnings.some((w) => w.includes('중복'))).toBe(true);
+  });
+
+  it('keeps nextId clear of image ids and reports bad entries', () => {
+    const { state, images, warnings } = parsePbd(
+      JSON.stringify({
+        boxes: [{ id: 1, x: 'a', y: 0, w: 10, h: 10, text: 3, shape: 'hexagon', imgId: 'i40' }],
+        arrows: [
+          { id: 2, from: 1 },
+          { id: 4, from: 1, to: 99, via: [{ x: 1 }] }
+        ],
+        tags: [{ id: 5, label: 100, dx: 1, dy: 2 }],
+        _images: { i40: 'data:image/png;base64,AAAA', bad: 5 }
+      })
+    );
+    expect(state.boxes[0]).toMatchObject({ x: 0, text: '3', shape: 'rect' });
+    expect(state.arrows).toHaveLength(1);
+    expect(state.arrows[0].via).toBeUndefined();
+    expect(state.tags).toHaveLength(0);
+    expect(images).toEqual({ i40: 'data:image/png;base64,AAAA' });
+    expect(state.nextId).toBeGreaterThan(40);
+    expect(warnings.length).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('serializePbd', () => {
+  it('attaches only the images the drawing uses', () => {
+    const state = {
+      ...emptyState(),
+      boxes: [{ id: 1, x: 0, y: 0, w: 10, h: 10, text: '', shape: 'image' as const, imgId: 'i2', origImgId: 'i3' }],
+      nextId: 5
+    };
+    const store = new Map([
+      ['i2', 'data:a'],
+      ['i3', 'data:b'],
+      ['i4', 'data:unused']
+    ]);
+    const out = JSON.parse(serializePbd(state, store));
+    expect(out._images).toEqual({ i2: 'data:a', i3: 'data:b' });
+    expect(JSON.parse(serializePbd(emptyState(), store))._images).toBeUndefined();
+  });
+
+  it('isEmptyState', () => {
+    expect(isEmptyState(emptyState())).toBe(true);
+    expect(isEmptyState({ ...emptyState(), boxes: [{ id: 1, x: 0, y: 0, w: 1, h: 1, text: '' }] })).toBe(false);
+  });
+});

@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+
+# Build outputs (installers / portable exe are published as GitHub Release assets, not committed)
+out/
+dist/
+*.tsbuildinfo
+*.exe
+*.blockmap
+*.zip
+latest*.yml
+builder-debug.yml
+builder-effective-config.yaml
+
+# Test & coverage
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Case material (client confidential) must never be committed: drawings outside examples/ and tests/
+/*.pbd
+/*.png
+/diagrams/

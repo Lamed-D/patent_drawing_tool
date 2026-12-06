@@ -1,0 +1,61 @@
+{
+  "name": "patent-drawing-tool",
+  "productName": "PatentDrawingTool",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "특허 도면용 블록도·흐름도 에디터 (.pbd). KR_PATENT_SKILL의 patent-block-diagram-app을 기반으로 고도화한 데스크톱 앱",
+  "keywords": [
+    "patent",
+    "patent-drawing",
+    "block-diagram",
+    "flowchart",
+    "korean",
+    "electron",
+    "typescript"
+  ],
+  "homepage": "https://github.com/Lamed-D/patent_drawing_tool",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lamed-D/patent_drawing_tool.git"
+  },
+  "author": "patent_drawing_tool contributors",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "icon": "node build/make-icon.mjs",
+    "dist": "electron-vite build && electron-builder --win nsis portable zip --x64",
+    "dist:installer": "electron-vite build && electron-builder --win nsis --x64",
+    "dist:portable": "electron-vite build && electron-builder --win portable --x64",
+    "dist:zip": "electron-vite build && electron-builder --win zip --x64",
+    "dist:dir": "electron-vite build && electron-builder --win dir --x64",
+    "dist:mac": "electron-vite build && electron-builder --mac dmg zip --x64 --arm64",
+    "dist:linux": "electron-vite build && electron-builder --linux AppImage tar.gz --x64",
+    "smoke": "node scripts/smoke-render.mjs",
+    "verify": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build && npm run smoke"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "jsdom": "^26.1.0",
+    "mathjax": "^3.2.2",
+    "prettier": "^3.10.2",
+    "resedit": "^1.7.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

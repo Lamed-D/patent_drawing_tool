@@ -1,0 +1,9 @@
+out/
+dist/
+coverage/
+node_modules/
+package-lock.json
+*.md
+*.pbd
+src/renderer/index.html
+.claude/

@@ -1,0 +1,121 @@
+# electron-builder configuration (modelled on markdown_editor).
+#   Windows: installer (NSIS) + portable exe + zip   → npm run dist (or dist:installer / dist:portable / dist:zip / dist:dir)
+#   macOS:   dmg + zip, Intel and Apple Silicon      → npm run dist:mac    (on a Mac)
+#   Linux:   AppImage + tar.gz                       → npm run dist:linux  (on Linux)
+# Each platform is built on its own OS (CI: .github/workflows/release.yml). Output: dist/ — see docs/BUILD.md.
+
+appId: io.github.lamed-d.patent-drawing-tool
+productName: PatentDrawingTool
+copyright: Copyright © 2026 patent_drawing_tool contributors · based on KR_PATENT_SKILL (MIT)
+
+directories:
+  output: dist
+  buildResources: build
+
+# Everything the app needs at runtime is in out/ (main, preload, renderer bundle, vendor/mathjax).
+files:
+  - out/**
+  - package.json
+  - '!**/*.map'
+
+asar: true
+
+# Ship only the Chromium locale packs for the supported UI languages.
+electronLanguages:
+  - ko
+  - en-US
+
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+  - from: build/icon.ico
+    to: icon.ico
+  - from: LICENSE
+    to: LICENSE
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  - from: CHANGELOG.md
+    to: CHANGELOG.md
+  - from: examples
+    to: examples
+    filter:
+      - '*.pbd'
+
+# .pbd association (macOS Info.plist, Linux .desktop MimeType); Windows has its own copy below with the icon.
+fileAssociations:
+  - ext: pbd
+    name: PatentDrawing
+    description: 특허 도면 파일
+    role: Editor
+    mimeType: application/x-patent-block-diagram
+
+win:
+  icon: build/icon.ico
+  fileAssociations:
+    - ext: pbd
+      name: PatentDrawing
+      description: 특허 도면 파일
+      role: Editor
+      icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+  # Name for the zip (extract anywhere and run PatentDrawingTool.exe); nsis/portable set their own below.
+  artifactName: ${productName}-${version}-win-x64.${ext}
+  # Unsigned builds; the hook only writes the product version as "0.1.0" instead of "0.1.0.0"
+  signAndEditExecutable: true
+  signtoolOptions:
+    sign: build/win-sign.cjs
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 특허 도면 도구
+  uninstallDisplayName: 특허 도면 도구 ${version}
+  artifactName: ${productName}-Setup-${version}.${ext}
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  deleteAppDataOnUninstall: false
+  license: LICENSE
+
+portable:
+  artifactName: ${productName}-Portable-${version}.${ext}
+
+mac:
+  # electron-builder makes the .icns from the 512 px PNG
+  icon: build/icon.png
+  category: public.app-category.graphics-design
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  # No Apple Developer ID: ad-hoc signature, so macOS shows "unidentified developer" (right-click → Open)
+  # instead of reporting the download as "damaged". See docs/BUILD.md.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+dmg:
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+
+linux:
+  icon: build/icon.png
+  category: Graphics
+  synopsis: Patent block diagram editor
+  executableName: patent-drawing-tool
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: tar.gz
+      arch: [x64]
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
